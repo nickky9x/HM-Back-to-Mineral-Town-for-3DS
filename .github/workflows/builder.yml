@@ -7,6 +7,10 @@ on:
     branches: [3ds, builder-test]
   workflow_dispatch:
 
+concurrency:
+  group: builder-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
