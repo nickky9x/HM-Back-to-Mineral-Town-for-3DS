@@ -34,7 +34,7 @@ def bad(path):
 
 found = bad(sys.argv[1])
 if found:
-    print('The .3dsx has addresses its loader can't take:')
+    print('The .3dsx has addresses the loader cannot take:')
     print('\n'.join('  ' + x for x in found))
     sys.exit(1)
 print('The .3dsx is all right.')
