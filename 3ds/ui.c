@@ -35,7 +35,7 @@ typedef struct { u16 id, flag, n; } Thing;      /* as in the game's memory: 6 by
 typedef struct { Thing hand[2], bag[2][8]; int places, in_game, basket; } Carried;      /* basket: how many in it, -1 not carried */
 #define BASKET 100                      /* the shipping basket, and how many it holds (runtime/shipbin.c) */
 #define BASKET_N 0x800712C0u
-#define BASKET_MOST 30
+#define BASKET_MOST (g_cfg.bagstack ? 72 : 30)       /* 8 places of 9 (runtime/shipbin.c) */
 
 static Thing get(u32 at) { return (Thing){ (u16)MEM_R16(at), (u16)MEM_R16(at + 2), (u16)MEM_R16(at + 4) }; }
 static void put(u32 at, Thing t) { MEM_W16(at, t.id); MEM_W16(at + 2, t.flag); MEM_W16(at + 4, t.n); }
@@ -81,7 +81,9 @@ static Patch comfort[] = {
     P(randomnames, randomnames, 1, 0, 0),
 };
 static Patch rules[] = {
-    P(bagstack, bagstack, 1, 1, 1),
+    P(bagstack, bagstack, 1, 1, 1),                 /* this mod's three */
+    P(bigmine, bigmine, 1, 1, 1),
+    P(bestgoods, bestgoods, 1, 1, 1),
     P(pileamount, pileamount, 1, 0, 0),
     P(shipopen, shipopen, 1, 0, 0),
     P(bulkfood, bulkfood, 1, 0, 0),
@@ -99,6 +101,7 @@ static Patch rules[] = {
     P(easyfish, easyfish, 1, 0, 0),
     P(minedig, minedig, 1, 0, 0),
     P(fairrace, fairrace, 1, 0, 0),
+    P(debugmode, debugmode, 1, 1, 0),               /* (only with the code: code_key) */
 };
 static Patch cheats[] = {
     P(cheat_stamina, cheat_stamina, 1, 0, 0),
@@ -136,6 +139,7 @@ static Thing shown_thing;               /* the last one touched or picked up: th
 #define TEXT_TICKS 240                  /* two lines of a description: 4 seconds */
 static int shown_at;                    /* ... since this tick, */
 static volatile int shown_for;          /* ... for so many: until it has been read */
+static volatile int code_at;            /* debugmode's code is being entered: 1 + the keys right so far */
 static Patch *volatile asking;          /* the question on the screen: this one changes the save */
 static volatile int backup;             /* 1 asked for, 2 done, 3 could not */
 static volatile bool store;             /* hmbtn.ini to be written */
@@ -177,6 +181,13 @@ static void open_page(int p);
 static void show_thing(const Thing *t) { shown_thing = *t; shown_at = tick; shown_for = TEXT_TICKS; changed++; }
 static void say(const char *s) { snprintf(note, sizeof note, "%s", s); note_until = tick + 110; changed++; }
 
+/* the cursed tools (runtime/curse.c) */
+void curse_said(int what) {
+    static const char *const now_is[4] = { T(curse_now_none), T(curse_now_cursed), T(curse_now_blessed), T(curse_now_mythic) };
+    say(what >= CURSE_NOW ? now_is[(what - CURSE_NOW) & 3] : what == CURSE_FOUND ? T(curse_found) : what == CURSE_STUCK ? T(curse_stuck) : T(curse_refused));
+    if (what == CURSE_FOUND || what == CURSE_STUCK) note_until = tick + 360;    /* (it happens while one looks at the other screen) */
+}
+
 /* ------------------------------------------------------------------ changing the tool / the item */
 static struct {
     int step, kind, until, pressed;
@@ -186,11 +197,11 @@ static struct {
 enum { IDLE, STOW, TAKE, SWAP };
 
 /* the game's rule (800D5810): the basket, the animals, what is eaten at once and others are only carried in the hands */
-static bool goes_in_bag(u16 id) { return id && id < 350 && MEM_R32(MEM_R32(0x8006C858u) + id * 40u + 24) >> 31; }
+static bool goes_in_bag(u16 id) { return id && (id < 350 || item_is_new(id)) && MEM_R32(MEM_R32(0x8006C858u) + id * 40u + 24) >> 31; }
 
 /* with bagstack (runtime/fixes.c) a place of the rucksack holds up to 99 of what piles in storage; the hands one */
-#define PILE_MOST 99
-static bool piles(u16 id) { return g_cfg.bagstack && id && id < 350 && !MEM_R8(MEM_R32(0x8006C858u) + id * 40u + 2); }
+#define PILE_MOST 9
+static bool piles(u16 id) { return g_cfg.bagstack && id && (id < 350 || item_is_new(id)) && !MEM_R8(MEM_R32(0x8006C858u) + id * 40u + 2); }
 static int many(const Thing *t) { return (s16)t->n < 1 ? 1 : (s16)t->n; }
 
 /* where the hands' item goes when put away (as R2 and bagstack do): its own pile, else a free place; -1 full */
@@ -310,6 +321,8 @@ static void swap_items(void) {
     if (g_cfg.bagstack) bag_stack_pictures();
 }
 
+/* X may hold one of the things that work by being equipped too: a gem, the Teleport Stone (mine.c) */
+static bool for_x_slot(u16 id) { int n = (int)id - (int)NEW_ITEM; return n == ITEM_GODDESS_GEM || n == ITEM_KAPPA_GEM || n == ITEM_TELEPORT_STONE; }
 static void second_tool(void) {
     if (duo.on) {
         if (x_button.hold) MEM_W32(GAME_HELD, MEM_R32(GAME_HELD) | GAME_SQUARE);        /* charging */
@@ -324,9 +337,16 @@ static void second_tool(void) {
     if (!x_button.fresh) return;
     x_button.fresh = false;
     if (clock_now > x_button.until) return;
+    if (g_cfg.bagstack && get(hand_at[ITEM]).id == BASKET) { basket_ask(); return; }     /* (runtime/shipbin.c) */
+    if (for_x_slot((u16)second)) {
+        if (second == (int)NEW_ITEM + ITEM_TELEPORT_STONE && teleport_ready()) { open_page(MAP); say(T(teleport_choose)); }
+        else say(!g_cfg.bigmine ? T(mine_is_off) : second == (int)NEW_ITEM + ITEM_TELEPORT_STONE ? T(x_not_carried) : T(gem_works));
+        return;
+    }
     if (get(hand_at[ITEM]).id) { say(T(x_put_away)); return; }
     Thing hand = get(hand_at[TOOL]);
     if (second && hand.id == second) { press(GAME_SQUARE); return; }
+    if (curse_holds()) { curse_said(CURSE_REFUSED); return; }
     duo.place = second ? place_of_tool((u16)second) : -1;
     if (!trade(duo.place)) { open_page(BAG); say(T(x_choose)); return; }
     duo.on = true;
@@ -334,6 +354,7 @@ static void second_tool(void) {
     press(GAME_SQUARE);
 }
 
+int ui_item_x(void) { return for_x_slot((u16)second) ? second : 0; }
 static void set_second(int place) {                 /* -1: none */
     u16 id = place < 0 ? 0 : now.bag[TOOL][place].id;
     if (place >= 0 && !id) return;
@@ -367,7 +388,7 @@ static void look_for_demo(void) {
     if (say_start != s) { say_start = s; changed++; }
     if (demo != d) { demo = d; LOGI("demo %d", d); changed++; }
     bool t = !now.in_game && !d;
-    if (t != at_title) { at_title = t; LOGI("title picture %d", t); if (!asking) page = BAG; changed++; }
+    if (t != at_title) { at_title = t; LOGI("title picture %d", t); code_at = 0; if (!asking) page = BAG; changed++; }
 }
 
 /* just before the game's control reads the buttons (it only does while the player is in control) */
@@ -380,6 +401,7 @@ void __wrap_quick_bag_filter(void) {
         MEM_W32(GAME_HELD, MEM_R32(GAME_HELD) & ~GAME_TRIANGLE);
         MEM_W32(GAME_PRESSED, MEM_R32(GAME_PRESSED) & ~GAME_TRIANGLE);
     }
+    if (MEM_R32(GAME_PRESSED) & GAME_SQUARE && get(hand_at[TOOL]).id == (int)NEW_ITEM + ITEM_TELEPORT_STONE && !get(hand_at[ITEM]).id && teleport_ready()) { open_page(MAP); say(T(teleport_choose)); }
     if (!job.step && !old_x) second_tool();
     if (job.step == STOW) {                         /* the item in hand goes into the rucksack first */
         if (!get(hand_at[ITEM]).id) job.step = job.id && arrange() ? TAKE : IDLE;
@@ -420,6 +442,7 @@ static void choose(int kind, int place) {           /* -1: put away what is in h
     Thing t = { 0, 0, 0 };
     if (place >= 0) t = now.bag[kind][place];
     if (place >= 0 && !t.id) return;
+    if (kind == TOOL && curse_holds()) { curse_said(CURSE_REFUSED); return; }
     if (now.hand[ITEM].id) {                        /* what the game would not do is not shown either */
         Thing h = now.hand[ITEM], b[8];
         const char *no = NULL;
@@ -520,7 +543,9 @@ static bool in(int x, int y, int bx, int by, int w, int h) { return x >= bx && x
 
 static bool counted(const Patch *p) { return p->value == &g_cfg.textspeed || p->value == &g_cfg.soundboost; }    /* 1x .. 4x */
 
+static bool stacked(const Patch *p) { return p->value == &g_cfg.bagstack && p->wanted && now.in_game && stacks_left(); }
 static void set_patch(Patch *p) {
+    if (stacked(p)) { say(T(stack_first)); changed++; return; }
     if (counted(p)) p->wanted = p->wanted >= 4 ? 1 : p->wanted + 1;
     else p->wanted = p->wanted ? 0 : p->on;
     if (p->restart) say(p->wanted ? T(applies_on_restart) : T(off_on_restart));
@@ -532,8 +557,25 @@ static void set_patch(Patch *p) {
 static void tap_patch(int i) {
     if (group >= 3 || i < 0 || i >= groups[group].n) return;
     Patch *p = &groups[group].p[i];
-    if (p->save && !p->wanted) { asking = p; changed++; }
+    if (p->value == &g_cfg.debugmode && !p->wanted) { code_at = 1; note[0] = 0; changed++; }
+    else if (p->save && !p->wanted) { asking = p; changed++; }
     else set_patch(p);
+}
+
+/* debugmode asks for the old code: a wrong key begins again, Start or a B at the beginning leaves */
+static const u32 code_keys[] = { KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A };
+static void code_key(u32 k) {
+    int n = code_at - 1;
+    k &= KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT | KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START;
+    if (!k || n < 0) return;
+    changed++;
+    if (k & KEY_START || (k & KEY_B && !n)) { code_at = 0; return; }
+    if (k & code_keys[n]) n++;
+    else n = !(k & KEY_UP) ? 0 : n == 2 ? 2 : 1;    /* (a third Up is still two) */
+    code_at = n + 1;
+    if (n < COUNT(code_keys)) return;
+    code_at = 0;
+    for (int i = 0; i < COUNT(rules); i++) if (rules[i].value == &g_cfg.debugmode) { asking = &rules[i]; backup = 1; }       /* (it copies the save first) */
 }
 
 static void all_off(void) {
@@ -543,6 +585,7 @@ static void all_off(void) {
             if (!counted(p)) { if (p->wanted) set_patch(p); }
             else if (p->wanted != 1) { p->wanted = 4; set_patch(p); }
         }
+    for (int i = 0; i < COUNT(rules); i++) if (stacked(&rules[i])) { say(T(stack_first)); return; }
     say(T(all_patches_off));
 }
 
@@ -587,7 +630,20 @@ static void scroll_to(int p, int s) {
     if (s != lists[p].scroll) { lists[p].scroll = s; changed++; }
 }
 
+static volatile bool debug_open;                     /* debugmode's page */
 static void set_group(int g) { group = (g + GROUPS) % GROUPS; state_sel = 0; state_armed = -1; lists[SETTINGS].scroll = lists[SETTINGS].sel = 0; changed++; }
+
+/* the Teleport Stone: under or over the window of the place chosen */
+static int go_row(int p) { return places[p].y > 88 ? H_HEAD + 62 : Y_TABS - 60 - 34; }
+static int mine_of(int p) { return p == 11 ? TELEPORT_SPRING_MINE : p == 12 ? TELEPORT_LAKE_MINE : -1; }
+static void go_to(int place) {
+    const char *no = teleport_to(place);
+    if (no) { if (*no) say(no); return; }
+    place_sel = -1;
+    note[0] = 0;
+    changed++;
+    if (paused) resume();
+}
 
 static int place_near(int x, int y) {
     int best = -1, d = 24 * 24;
@@ -599,12 +655,17 @@ static int place_near(int x, int y) {
 }
 
 static void tap(int x, int y) {                     /* let go without having dragged */
+    if (code_at) { if (in(x, y, 92, 150, 136, 40)) { code_at = 0; changed++; } return; }
     if (asking) {
         if (!backup && in(x, y, 20, 150, 135, 40)) { asking = NULL; changed++; }
         else if (!backup && in(x, y, 165, 150, 135, 40)) { backup = 1; changed++; }
         return;
     }
-    if (page == MAP) { int p = place_near(x, y); place_sel = p == place_sel ? -1 : p; changed++; }
+    if (page == MAP && place_sel >= 0 && teleport_ready() && in(x, y, 2, go_row(place_sel), 316, 32)) {
+        int mine = mine_of(place_sel);
+        go_to(mine >= 0 && x >= 160 ? mine : place_sel);
+    }
+    else if (page == MAP) { int p = place_near(x, y); place_sel = p == place_sel ? -1 : p; changed++; }
     else if (page == PEOPLE && person >= 0) {
         if (in(x, y, X_BACK - 12, H_HEAD, 320, 30)) open_person(-1);
         else if (lists[LIKES].row && in(x, y, X_GRID, lists[LIKES].top, GRID * 34, lists[LIKES].h)) {
@@ -650,7 +711,7 @@ static void touch(bool held, int x, int y) {
         y0 = y;
         moved = false;
         scroll0 = lists[l].scroll;
-        if (asking) {}
+        if (asking || code_at) {}
         else if (at_title && (y >= Y_TABS || y < H_HEAD || page != SETTINGS)) {
             if (y >= Y_TABS && x >= X_GEAR) open_page(page == SETTINGS ? BAG : SETTINGS);
             moved = true;
@@ -659,6 +720,7 @@ static void touch(bool held, int x, int y) {
         else if (y < H_HEAD) {
             moved = true;
             if (x > 284) { if (paused) resume(); else pause_game(-1); }
+            else if (g_cfg.debugmode && now.in_game && !demo && !paused) { debug_open = true; note[0] = 0; changed++; }
         } else if (page == BAG) {
             moved = true;
             for (int kind = 0; kind < 2; kind++) {
@@ -669,13 +731,13 @@ static void touch(bool held, int x, int y) {
                 }
             }
             if (in(x, y, 2, PANE_Y(ITEM), 92, H_PANE)) { if (now.hand[ITEM].id) choose(ITEM, -1); }
-            else if (in(x, y, 2, PANE_Y(TOOL), 49, H_PANE)) { for_x = false; shown_thing.id = 0; changed++; }
+            else if (in(x, y, 2, PANE_Y(TOOL), 49, H_PANE)) { for_x = false; shown_thing.id = 0; if (now.in_game && !demo) curse_try_next(); changed++; }
             else if (in(x, y, 51, PANE_Y(TOOL), 43, H_PANE)) {
                 if (for_x && second) { set_second(-1); say(T(x_no_tool)); }
                 else { for_x = !for_x; if (for_x) say(T(x_tap_tool)); else changed++; }
             }
         }
-    } else if (held && lists[l].n && !asking && y0 >= lists[l].top && y0 < lists[l].top + lists[l].h) {     /* drag the list */
+    } else if (held && lists[l].n && !asking && !code_at && y0 >= lists[l].top && y0 < lists[l].top + lists[l].h) {     /* drag the list */
         if (abs(y - y0) > 8) moved = true;
         if (moved) scroll_to(l, scroll0 + y0 - y);
     } else if (!held && was && !moved) tap(lx, ly);
@@ -689,7 +751,7 @@ static void stick_scroll(void) {
     circlePosition s;
     hidCstickRead(&s);
     int p = list_now(), d = -s.dy;                  /* down: further down the list */
-    if (asking || !lists[p].n || !lists[p].row || abs(d) < 24) { pushed = 0; return; }
+    if (asking || code_at || !lists[p].n || !lists[p].row || abs(d) < 24) { pushed = 0; return; }
     pushed += d;
     for (; pushed >= 1200; pushed -= 1200) scroll_to(p, lists[p].scroll + lists[p].row);
     for (; pushed <= -1200; pushed += 1200) scroll_to(p, lists[p].scroll - lists[p].row);
@@ -733,6 +795,7 @@ static void step_bag(int dx, int dy) {
 }
 
 static void pressed(u32 k) {                        /* only while paused */
+    if (code_at) { code_key(hidKeysDown() | (k & ~hidKeysDownRepeat())); return; }      /* (a key held down is one) */
     if (asking) {
         if (backup) return;
         if (k & KEY_A) backup = 1;
@@ -756,6 +819,7 @@ static void pressed(u32 k) {                        /* only while paused */
         if (k & KEY_X && bag_sel.kind == TOOL && (at >= 0 || bag_sel.col == 1)) set_second(at);
     } else if (page == MAP) {
         if (dx | dy) step_place(dx, dx ? 0 : dy);
+        else if (k & KEY_X && place_sel >= 0 && teleport_ready()) go_to(place_sel);
         else if (k & KEY_A) { if (place_sel < 0) step_place(0, 0); else { place_sel = -1; changed++; } }
     } else if (page == ANIMALS) {
         u32 rec[32];
@@ -814,6 +878,7 @@ static void resume(void) {
     plan.until = clock_now + 200;
     note[0] = 0;
     asking = NULL;
+    code_at = 0;
     paused = false;
     changed++;
 }
@@ -1012,6 +1077,7 @@ uint16_t ui_buttons(uint16_t pad) {
     swallow &= pad;                                 /* what was pressed for the pages, until it is let go */
     pad &= (uint16_t)~swallow;
     fresh &= (uint16_t)~swallow;
+    if (code_at && !paused) { code_key(hidKeysDown()); swallow = 0xFFFF; return 0; }       /* (the game goes on, without them) */
     if (notebook) return run_notebook(pad);
     if (fmap) return run_fmap(pad);
     if (!paused && !demo && (store_on() || (!fmap_pause && !(state_waiting && !state_made))) &&
@@ -1220,7 +1286,7 @@ static void ui_tick(void) {
     if (note[0] && tick > note_until) { note[0] = 0; changed++; }
     if (!paused && shown_thing.id && tick - shown_at >= shown_for) { shown_thing.id = 0; changed++; }
     if (asking && backup > 1) {
-        if (backup == 2) set_patch(asking);
+        if (backup == 2) { set_patch(asking); if (asking->value == &g_cfg.debugmode) say(T(code_right)); }
         else say(T(save_copy_failed));
         asking = NULL;
         backup = 0;
@@ -1298,6 +1364,9 @@ void __wrap_birthday_text_loaded(void) {
     if (GAME_PT) reword("Parar de comprar", "Pagar e sair"); else reword("Quit buying tickets", "Pay and leave");
 }
 
+static void debug_touch(bool held, int x, int y);
+void ui_said(const char *s) { say(s); }
+
 void ui_frame(int frame, bool held, int x, int y) {
     clock_now = frame;
     static bool named;
@@ -1336,6 +1405,7 @@ void ui_frame(int frame, bool held, int x, int y) {
     finger.held = held; finger.x = x; finger.y = y;
     if (keys_frame(held, x, y)) touch_dropped = true;
     else if (store_on()) { store_touch(held, x, y); touch_dropped = true; }
+    else if (debug_open && now.in_game) { debug_touch(held, x, y); touch_dropped = true; }
     else if (!notebook && !fmap) { touch(held, x, y); stick_scroll(); }
 }
 
@@ -1382,6 +1452,12 @@ size_t ui_plain(const u16 *g, int n_g, char *out, size_t n) {       /* the game'
 static void read_text(Known *e) {                   /* its name, a new line, what it is for */
     static u16 g[256];
     static char all[300];
+    if (item_is_new(e->id)) {                       /* (runtime/newitems.c) */
+        snprintf(e->name, sizeof e->name, "%s", item_new_name(e->id));
+        snprintf(e->text, sizeof e->text, "%s", item_new_text(e->id));
+        for (char *c = e->text; *c; c++) if (*c == '\n') *c = ' ';
+        return;
+    }
     if (!art_file(5, e->id * 0x2000u + 0x1800u, g, sizeof g) || !ui_plain(g, 256, all, sizeof all)) { snprintf(e->name, sizeof e->name, "Item %d", e->id); return; }
     char *line = strchr(all, '\n');
     if (line) {
@@ -1438,7 +1514,8 @@ static const Known *about(u16 id) {
         e->id = id;
         read_text(e);
     }
-    if (e->sure < 3) read_picture(e);
+    if (curse_icon(id, e->px)) { e->w = e->h = 32; e->sure = 0; }      /* a tool, in its colours (runtime/curse.c) */
+    else if (e->sure < 3) read_picture(e);
     return e;
 }
 
@@ -1483,6 +1560,7 @@ static void header(const Carried *c) {
         art_season(6, 2, season);
         const char *week = weekdays[day >= 0 && day < 7 ? day : 0];
         snprintf(t, sizeof t, T(date), s16_at(TIME + 4) + 1, seasons[season], week, s16_at(TIME) + 1);
+        if (mine_floor() >= 0) snprintf(t, sizeof t, s16_at(0x800A0464u) == 55 ? T(mine_lake_is) : T(mine_spring_is), mine_floor());     /* (the date is on the other screen) */
         art_text(22, 3, 1, LEFT, INK, 0, t);
         int left = s16_at(STAMINA), most = s16_at(STAMINA + 2);
         if (c->basket >= 0) {                       /* it is carried: how full, on every page */
@@ -1495,6 +1573,7 @@ static void header(const Carried *c) {
         if (g_cfg.clock24) snprintf(t, sizeof t, "%d:%02d", hour, minute);
         else snprintf(t, sizeof t, "%s %d:%02d", hour >= 12 && hour < 24 ? "PM" : "AM", hour % 12 ? hour % 12 : 12, minute);
         art_text(282, 3, 2, RIGHT, INK, 0, t);
+        if (g_cfg.debugmode) { draw_box(168, 3, 14, 13, 4, CURSOR); art_text(175, 4, 1, CENTER, PALE, 0, "D"); }
     } else { art_text(160, 3, 2, CENTER, INK, 0, "Harvest Moon"); return; }
     draw_well(290, 3, 24, 21, paused ? CURSOR : WELL);
     if (paused) for (int i = 0; i < 12; i++) draw_rect(297, 7 + i, i < 6 ? i * 2 + 1 : 23 - i * 2, 1, PALE);
@@ -1548,7 +1627,7 @@ static void draw_button(int x, int y, const char *letter, u16 c) {      /* a but
 #define X_COLOUR RGB(50, 80, 170)
 
 #define IS_CAN(id) ((id) > 20 && (id) <= 25)         /* the watering cans: the third word is the water (8001AE34) */
-#define WATER_MOST 100                  /* (800C58A8: filled) */
+#define WATER_MOST(id) curse_can_most(id)   /* (800C58A0: 100; the modded cans': runtime/curse.c) */
 #define WATER RGB(20, 80, 200)
 static u16 basket_colour(int have) { return have >= BASKET_MOST ? RED : have >= BASKET_MOST - 5 ? RGB(190, 96, 0) : INK; }
 
@@ -1571,7 +1650,7 @@ static void draw_thing(const Thing *t, int x, int y, int usable) {      /* 2: th
         char n[8];
         snprintf(n, sizeof n, "%d", t->n);
         for (int i = 0; i < 9; i++) if (i != 4) art_text(x + SLOT - 3 + i % 3 - 1, y + SLOT - 14 + i / 3 - 1, 1, RIGHT, PALE, 0, n);
-        art_text(x + SLOT - 3, y + SLOT - 14, 1, RIGHT, t->n > WATER_MOST / 5 ? WATER : RED, 0, n);
+        art_text(x + SLOT - 3, y + SLOT - 14, 1, RIGHT, t->n > WATER_MOST(t->id) / 5 ? WATER : RED, 0, n);
         return;
     }
     if (t->n > 1 && t->n < 1000 && t->id > 25 && t->id != BASKET) {
@@ -1695,13 +1774,24 @@ static void page_bag(const Carried *c) {
     art_text(8, Y_TEXT + 2, 1, LEFT, INK, 160, k->name);
     if (IS_CAN(about_it.id)) {
         char t[60];
-        snprintf(t, sizeof t, use >= 100 ? T(water_upgrade) : use >= 0 ? T(water_use) : T(water), about_it.n, WATER_MOST, use);
-        art_text(312, Y_TEXT + 2, 1, RIGHT, about_it.n > WATER_MOST / 5 ? WATER : RED, 0, t);
+        snprintf(t, sizeof t, use >= 100 ? T(water_upgrade) : use >= 0 ? T(water_use) : T(water), about_it.n, WATER_MOST(about_it.id), use);
+        art_text(312, Y_TEXT + 2, 1, RIGHT, about_it.n > WATER_MOST(about_it.id) / 5 ? WATER : RED, 0, t);
+    } else if (curse_of(about_it.id) != CURSE_NONE) {
+        int state = curse_of(about_it.id);
+        art_text(312, Y_TEXT + 2, 1, RIGHT, state == CURSED ? RED : GREEN, 0, state == CURSED ? T(curse_about) : state == BLESSED ? T(blessed_about) : T(mythic_about));
     } else if (use >= 0) {
         char t[60];
         snprintf(t, sizeof t, use >= 100 ? T(use_upgrade) : T(use_next), use);
         art_text(312, Y_TEXT + 2, 1, RIGHT, use >= 100 ? GREEN : SOFT, 0, t);
     } else if (use == -2) art_text(312, Y_TEXT + 2, 1, RIGHT, GREEN, 0, T(best_tool));
+    else if (about_it.id == BASKET && g_cfg.bagstack) {
+        char t[60];
+        int have = s16_at(BASKET_N);
+        snprintf(t, sizeof t, "%d/%d", have, BASKET_MOST);
+        art_text(312, Y_TEXT + 2, 1, RIGHT, basket_colour(have), 0, t);
+        draw_lines(8, Y_TEXT + 13, 302, 0, 2, SOFT, T(basket_box_about));
+        return;
+    }
     else if (about_it.id == BASKET) {
         char t[60];
         int have = s16_at(BASKET_N);
@@ -1761,6 +1851,12 @@ static void page_map(void) {
         for (int k = 0; k < n[p] && k < 8; k++) {
             draw_head(who[p][k], 14 + k * 38, y + 17);
             art_text(26 + k * 38, y + 43, 1, CENTER, INK, 37, people[who[p][k]].name);
+        }
+        if (teleport_ready()) {
+            int row = go_row(p), mine = mine_of(p), w = mine >= 0 ? 156 : 316;
+            draw_window(2, row, w, 32);
+            art_text(2 + w / 2, row + 10, 1, CENTER, GREEN, w - 12, T(teleport_go));
+            if (mine >= 0) { draw_window(162, row, 156, 32); art_text(240, row + 10, 1, CENTER, GREEN, 144, T(teleport_mine)); }
         }
     }
 }
@@ -1890,6 +1986,14 @@ static void beast_card(u32 rec) {
         if (wool >= 7) snprintf(t, sizeof t, T(wool_ready));
         else snprintf(t, sizeof t, 7 - wool > 1 ? T(wool_in_many) : T(wool_in_one), 7 - wool);
         art_text(100, y, 1, LEFT, wool >= 7 ? GREEN : INK, 210, t);
+        y += 16;
+    }
+    if (g_cfg.bestgoods && (MEM_R16(rec) == 357 || MEM_R16(rec) == 354 || MEM_R16(rec) == 265)) {     /* P and X: a prize, and 600 hours outside */
+        int h = pasture_hours(rec);
+        bool prize = MEM_R32(rec + 52) & 0x40;
+        art_text(10, y, 1, LEFT, SOFT, 0, T(outside));
+        snprintf(t, sizeof t, prize ? T(outside_prize) : T(outside_none), h > PRIZE_HOURS ? PRIZE_HOURS : h, PRIZE_HOURS);
+        art_text(100, y, 1, LEFT, prize && h >= PRIZE_HOURS ? GREEN : INK, 210, t);
         y += 16;
     }
     unsigned done, all = beast_cares(rec, &done);
@@ -2080,22 +2184,24 @@ static void draw_face(int i, int x, int y) {
 }
 
 static const char *item_name(int id) {              /* (read from the disc once) */
-    static char names[TASTE_ITEMS][36];
-    if (!names[id][0]) {
+    static char all[TASTE_ALL][36];
+    char *names;
+    names = all[taste_index(id)];
+    if (!names[0]) {
         static Known k;
         memset(&k, 0, sizeof k);
         k.id = (u16)id;
         read_text(&k);
-        snprintf(names[id], sizeof names[id], "%s", k.name);
+        snprintf(names, sizeof all[0], "%s", k.name);
     }
-    return names[id];
+    return names;
 }
 
 /* one of them: who it is, and what was found out of their tastes: pictures, a "?" for what was not */
 static void page_person(int i) {
     static const char *const words[5] = { T(taste_love), T(taste_like), T(taste_neutral), T(taste_dislike), T(taste_hate) };
     static const u16 ink[5] = { RED, GREEN, INK, RIPE, SOFT };
-    static u16 ids[5][TASTE_ITEMS];
+    static u16 ids[5][TASTE_ALL];
     static u8 kinds[256];                           /* 1 known, 2 counted as not known */
     int n[5] = { 0 }, hidden[5] = { 0 }, all = 0, rows = 0, row = 0;
     char t[64];
@@ -2115,16 +2221,16 @@ static void page_person(int i) {
     art_text(308, H_HEAD + 32, 1, RIGHT, p.gave ? GREEN : SHUT, 0, p.gave ? T(gave) : T(gift));
 
     memset(kinds, 0, sizeof kinds);
-    for (int id = 1; id < TASTE_ITEMS; id++) {
-        int l = taste_of(p.id, id);
+    for (int at = 1; at < TASTE_ALL; at++) {
+        int id = taste_item(at), l = taste_of(p.id, id);
         if (l < 0 || !taste_known(p.id, id)) continue;
         kinds[taste_kind(id)] = 1;
         int k = 0;                                  /* (the same thing can have several numbers) */
         while (k < n[l] && strcmp(item_name(ids[l][k]), item_name(id))) k++;
         if (k == n[l]) { ids[l][n[l]++] = (u16)id; all++; }
     }
-    for (int id = 1; id < TASTE_ITEMS; id++) {
-        int l = taste_of(p.id, id), k = taste_kind(id);
+    for (int at = 1; at < TASTE_ALL; at++) {
+        int id = taste_item(at), l = taste_of(p.id, id), k = taste_kind(id);
         if (l >= 0 && !kinds[k]) { kinds[k] = 2; hidden[l]++; }
     }
     for (int l = 0; l < 5; l++) {                   /* as many "?" as fill the row */
@@ -2368,6 +2474,32 @@ static void page_question(const Patch *p) {
     art_text(232, 165, 1, CENTER, GREEN, 130, backup == 1 ? T(copying) : paused ? T(a_copy_on) : T(copy_on));
 }
 
+/* the code: ten places, each shows its key once it is right */
+static void code_sign(int x, int y, u32 k, u16 ink) {
+    if (k == KEY_A || k == KEY_B) { art_text(x, y - 11, 2, CENTER, ink, 0, k == KEY_A ? "A" : "B"); return; }
+    for (int i = 0; i < 7; i++) {                   /* an arrow: its head row by row, and its tail */
+        if (k == KEY_UP) draw_rect(x - i, y - 7 + i, 2 * i + 1, 1, ink);
+        else if (k == KEY_DOWN) draw_rect(x - i, y + 7 - i, 2 * i + 1, 1, ink);
+        else if (k == KEY_LEFT) draw_rect(x - 7 + i, y - i, 1, 2 * i + 1, ink);
+        else draw_rect(x + 7 - i, y - i, 1, 2 * i + 1, ink);
+    }
+    if (k & (KEY_UP | KEY_DOWN)) draw_rect(x - 2, k == KEY_UP ? y : y - 7, 5, 8, ink);
+    else draw_rect(k == KEY_LEFT ? x : x - 7, y - 2, 8, 5, ink);
+}
+static void page_code(int n) {
+    draw_window(10, 36, 300, 164);
+    art_text(160, 46, 2, CENTER, INK, 290, T(opt_debugmode));
+    art_text(160, 76, 1, CENTER, SOFT, 284, T(code_ask));
+    for (int i = 0; i < COUNT(code_keys); i++) {
+        int x = 20 + i * 28;
+        draw_well(x, 100, 26, 30, i < n ? RGB(250, 240, 205) : RGB(226, 200, 158));
+        if (i < n) code_sign(x + 13, 115, code_keys[i], GREEN);
+        else if (i == n) draw_rect(x + 7, 123, 12, 2, CURSOR);
+    }
+    draw_window(92, 150, 136, 40);
+    art_text(160, 165, 1, CENTER, INK, 130, T(back));
+}
+
 /* before a game is loaded: one picture, no pages, and the patches behind the gear */
 static void title_bar(void) {
     draw_window(0, Y_TABS, 320, H_TABS);
@@ -2381,8 +2513,49 @@ static void page_title(void) {
     if (m) draw_image(0, 36, m, 320, 176, false);
     draw_window(0, 0, 320, 38);
     art_text(160, 1, 2, CENTER, INK, 0, "Harvest Moon");
-    art_text(160, 24, 1, CENTER, SOFT, 0, "Back to Nature");
+    art_text(160, 24, 1, CENTER, SOFT, 0, "Back to Mineral Town");
     title_bar();
+}
+
+/* ------------------------------------------------------------------ debugmode: a page of shortcuts, over the others */
+static const struct { const char *name; int what; } debug_keys[27] = {
+    { T(dbg_full), DEBUG_FULL }, { T(dbg_rest), DEBUG_REST }, { T(dbg_item), -2 },
+    { T(dbg_house), DEBUG_HOUSE }, { T(dbg_food), DEBUG_FOOD }, { T(dbg_bless), DEBUG_BLESS },
+    { T(dbg_animals), DEBUG_ANIMALS }, { T(dbg_ready), DEBUG_READY }, { T(dbg_none), DEBUG_NO_ANIMALS },
+    { T(dbg_prize), DEBUG_PRIZE }, { T(dbg_goods), DEBUG_GOODS }, { T(dbg_basket), DEBUG_BASKET },
+    { T(dbg_jewels), DEBUG_JEWELS }, { T(dbg_stones), DEBUG_STONES }, { T(dbg_forget), DEBUG_FORGET },
+    { T(dbg_spring), DEBUG_SPRING }, { T(dbg_lake), DEBUG_LAKE }, { T(dbg_season), DEBUG_SEASON },
+    { T(dbg_down1), DEBUG_FLOOR_1 }, { T(dbg_down10), DEBUG_FLOOR_10 }, { T(dbg_down50), DEBUG_FLOOR_50 },
+    { T(dbg_special), DEBUG_SPECIAL }, { T(dbg_ladders), DEBUG_LADDERS }, { T(dbg_lucky), DEBUG_LUCKY },
+    { T(dbg_free), DEBUG_FREE }, { T(dbg_teleport), DEBUG_TELEPORT }, { T(dbg_close), -1 },
+};
+#define DEBUG_X(i) (4 + (i) % 3 * 105)
+#define DEBUG_Y(i) (H_HEAD + 1 + (i) / 3 * 23)
+static void page_debug(void) {
+    u32 on = debug_flags();
+    art_ground(0, 0, 320, 240);
+    header(&now);
+    for (int i = 0; i < 27; i++) {
+        bool lit = debug_keys[i].what >= 1 << 8 && on & (u32)debug_keys[i].what;
+        draw_window(DEBUG_X(i), DEBUG_Y(i), 102, 22);
+        if (lit) draw_box(DEBUG_X(i) + 4, DEBUG_Y(i) + 4, 94, 14, 4, CURSOR);
+        art_text(DEBUG_X(i) + 51, DEBUG_Y(i) + 4, 1, CENTER, lit ? PALE : INK, 92, debug_keys[i].name);
+    }
+    if (note[0]) { draw_window(8, 206, 304, 32); art_text(160, 216, 1, CENTER, INK, 296, note); }
+}
+static void debug_touch(bool held, int x, int y) {
+    static bool was;
+    if (held && !was) {
+        if (y < H_HEAD) debug_open = false;
+        for (int i = 0; i < 27; i++) {
+            if (!in(x, y, DEBUG_X(i), DEBUG_Y(i), 102, 22)) continue;
+            if (debug_keys[i].what == -1) debug_open = false;
+            else if (debug_keys[i].what == -2) { if (now.hand[ITEM].id) say(T(dbg_hands)); else new_item_try(); }
+            else debug_do(debug_keys[i].what);
+        }
+        changed++;
+    }
+    was = held;
 }
 
 static void paint(void) {
@@ -2394,6 +2567,7 @@ static void paint(void) {
     if (keys_paint()) return;                  /* a name is being typed */
     if (demo) c.in_game = 1;                   /* the demo: the pages as in a game */
     if (!c.in_game && p != SETTINGS) { page_title(); return; }
+    if (debug_open && c.in_game) { page_debug(); return; }
     art_ground(0, H_HEAD, 320, H_PAGE);
     if (p == SETTINGS) page_settings();
     else if (p == BAG) page_bag(&c);
@@ -2405,6 +2579,7 @@ static void paint(void) {
     header(&c);                         /* (over a row scrolled half out) */
     if (c.in_game) tabs(); else title_bar();
     if (question) page_question(question);
+    else if (code_at) page_code(code_at - 1);
     if (note[0]) {
         if (p == BAG && c.in_game) draw_window(2, Y_TEXT, 316, Y_TABS - Y_TEXT);     /* in place of the description */
         else draw_window(8, Y_TABS - 30, 304, 30);

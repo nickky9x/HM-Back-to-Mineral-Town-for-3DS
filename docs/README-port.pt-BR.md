@@ -1,6 +1,6 @@
 # Harvest Moon: Back to Nature no New Nintendo 3DS / 2DS
 
-*[Read in English](README.md)*
+*[Read in English](README-port.md)*
 
 Port não oficial e nativo de *Harvest Moon: Back to Nature* (PlayStation, USA, SLUS-01115) para o
 **New Nintendo 3DS e New 2DS**. O programa original do jogo é traduzido para C por recompilação
@@ -161,7 +161,7 @@ Em **Sistema** dá para desligar todas de uma vez e ver um medidor de velocidade
 - O arquivo `dspfirm.cdc` em `/3ds/` no cartão SD. Sem ele o jogo roda **sem som**. No Luma3DS: abra o
   menu Rosalina (L + ↓ + SELECT) → *Miscellaneous options* → *Dump DSP firmware*.
 - A imagem do **seu disco americano** (SLUS-01115) em `.cue` + `.bin`. Outras versões não servem: a
-  montagem confere os arquivos e avisa. [Detalhes do formato](README-ReFarmed.md#bring-your-own-copy) (em inglês).
+  montagem confere os arquivos e avisa. [Detalhes do formato](../README-ReFarmed.md#bring-your-own-copy) (em inglês).
 - Um computador com cerca de 2 GB livres.
 
 ## Montar no Windows
@@ -253,7 +253,7 @@ Na pausa, L e R trocam de página, e na página da mochila Y e X escolhem a ferr
 
 ## Traduzir a tela de baixo
 
-Os textos dela ficam em [`3ds/lang/`](3ds/lang): `en.txt` (a referência, com todos os textos) e `pt.txt`.
+Os textos dela ficam em [`3ds/lang/`](../3ds/lang): `en.txt` (a referência, com todos os textos) e `pt.txt`.
 Para outro idioma, copie o `en.txt` para um arquivo com o código do idioma (`fr.txt`, `de.txt`...),
 traduza o que vem depois de cada `=` e monte com
 
@@ -287,13 +287,13 @@ jogo são dos seus donos. É preciso ter a sua própria cópia.
   possível a câmera a 60 quadros (desde a 8.17).
 - [HMBTN-ReFarmed](https://github.com/d4rksp4rt4n/HMBTN-ReFarmed), de d4rksp4rt4n (DarkSpartan): a base
   direta deste port, com as correções, as opções e as trapaças. O README dele está em
-  [README-ReFarmed.md](README-ReFarmed.md).
+  [README-ReFarmed.md](../README-ReFarmed.md).
 - [HarvestMoonBTN-Recomp](https://github.com/GabrielBigardi/HarvestMoonBTN-Recomp), de Gabriel Bigardi:
   o projeto original de recompilação.
 - [Tradução para o português](https://github.com/GabriPires/traducao-hm-btn-ptbr), de GabriPires.
 - [devkitPro](https://devkitpro.org), libctru e citro3d.
 
-Licença [MIT](LICENSE), com os avisos de copyright dos projetos de origem. Ela vale para o código deste
+Licença [MIT](../LICENSE), com os avisos de copyright dos projetos de origem. Ela vale para o código deste
 repositório, não para o jogo.
 
-Detalhes técnicos do port: [docs/3DS.md](docs/3DS.md) (em inglês, como o resto do código).
+Detalhes técnicos do port: [docs/3DS.md](3DS.md) (em inglês, como o resto do código).

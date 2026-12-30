@@ -10,11 +10,11 @@ ROOT   := ..
 B      ?= $(ROOT)/build/3ds
 OUT    := $(B)/hmbtn
 
-APP_TITLE       := Harvest Moon BTN
+APP_TITLE       := Back to Mineral Town
 # the language of the bottom screen (3ds/lang/<language>.txt): build.py makes ui_text.h and ui_lang.mk from it
 -include $(B)/ui_lang.mk
 APP_DESCRIPTION ?= Native port - use your own copy of the game
-APP_AUTHOR      := Nerqs, HMBTN-ReFarmed
+APP_AUTHOR      := nickky9x, Nerqs, HMBTN-ReFarmed
 # the cow, from the player's disc (make_art.py, run by build.py)
 APP_ICON        := $(or $(wildcard $(B)/art/icon.png),$(CTRULIB)/default_icon.png)
 
@@ -38,8 +38,9 @@ RT     := $(addprefix $(ROOT)/runtime/,$(filter-out $(SKIP),$(notdir $(wildcard 
 OBJS   := $(patsubst %.c,$(B)/obj/%.o,$(notdir $(GEN) $(RT))) $(B)/obj/psx.shbin.o
 VPATH  := $(ROOT)/generated:$(ROOT)/runtime:.
 
-.PHONY: all clean
+.PHONY: all clean objects
 all: $(OUT).3dsx
+objects: $(OBJS)                 # (what is checked without a disc: .github/workflows/builder.yml)
 
 $(OUT).3dsx: $(OUT).elf $(OUT).smdh
 	@3dsxtool $< $@ --smdh=$(OUT).smdh

@@ -29,6 +29,10 @@ void store_touch(bool held, int x, int y);
 /* tastes.c: what the people think of things, as far as it was found out */
 #define TASTE_PEOPLE 37                 /* the game's numbers of people */
 #define TASTE_ITEMS 352
+#define TASTE_NEW 32                       /* the new items (runtime/newitems.c): after the others in the lists */
+#define TASTE_ALL (TASTE_ITEMS + TASTE_NEW)
+int  taste_index(int item);                                 /* 1 to TASTE_ALL - 1, 0 none */
+int  taste_item(int index);
 #define TASTE_SPRITES 27                /* all seven */
 int  taste_of(int person, int item);                        /* 0 loves ... 4 hates, -1 nothing */
 int  taste_kind(int item);                                  /* the same for things that are liked alike, -1 not for giving */

@@ -609,7 +609,7 @@ void clock_window_done(CPU *c) {
  * when the area has one (800D688C: a crop of the field or the hothouse), else from the disc. That copy
  * draws the crop in the field: its two halves can sit on different pictures, and the item shown with
  * them gets wrong colours (the hothouse eggplant held up). Such a copy (and
- * always item 235's) is not used: the picture is read from the disc */
+ * always item 235's, and the golden egg's: newitems.c paints the disc's) is not used: the picture is read from the disc */
 #define AREA_PICTURES 0x800A0378u   /* -> the area: +10 its list of pictures (-1 none) */
 #define PICTURE_IDS 0x80126254u     /* -> the list's items: a count, then the item numbers (halfwords) */
 #define PICTURE_AT 0x80125528u      /* -> where each is, from 800957F8 (words, from the second) */
@@ -654,7 +654,7 @@ static int picture_from_disc_now;
 int item_picture_from_disc(CPU *c) {
     if (c->r[31] != PICTURE_CALLER) return 0;
     int16_t item = (int16_t)c->r[4];
-    return picture_from_disc_now || item == 235 || area_picture_mixed(item);
+    return picture_from_disc_now || item == 235 || (item == 232 && g_cfg.bestgoods) || area_picture_mixed(item);
 }
 
 /* Bulk food (bulkfood): a thing on a shop's shelf is taken in the hands and 8011C298 asks whether to
@@ -706,7 +706,7 @@ static int is_food(int16_t item) {
 }
 
 static int stacks_in_bag(int16_t item);
-#define STACK_MOST 99
+#define STACK_MOST 9
 
 /* how many more of the item the rucksack and the fridge take; with put, puts that many there (with
  * bagstack the rucksack's places hold up to 99: first the item's own places, then the empty ones) */
@@ -1264,13 +1264,16 @@ static int stack_move(CPU *c) {
     if (!b) {                           /* a pile from the storage to an empty place of the rucksack */
         if (tk != 1 || fk != 2 || !is_pile(from) || !carriable(a)) return 0;
         menu_moving(c, from, fs, to, ts, 0);
+        int all = how_many(from), take = all > STACK_MOST ? STACK_MOST : all;
         for (uint32_t j = 0; j < 6; j += 2) MEM_W16(to + j, MEM_R16(from + j));
-        place_clear(from);
+        MEM_W16(to + 4, (uint16_t)take);
+        if (all > take) MEM_W16(from + 4, (uint16_t)(all - take));
+        else place_clear(from);
         c->r[2] = 1;
         return 1;
     }
     if (a == b) {                       /* onto a pile of the rucksack */
-        if (tk != 1 || !stacks_in_bag(a)) return 0;
+        if ((tk != 1 && !(tk == 2 && basket_menu())) || !stacks_in_bag(a)) return 0;
         if (how_many(to) >= STACK_MOST) { c->r[2] = 0; return 1; }
         pile_join(from, to);
         c->r[2] = 1;
@@ -1282,6 +1285,8 @@ static int stack_move(CPU *c) {
         int16_t it = k ? b : a;
         int kind = k ? fk : tk;
         if (kind == 1 && !carriable(it)) { c->r[2] = 0; return 1; }
+        if (kind == 1 && (k ? tk : fk) == 2 && is_pile(k ? to : from)
+            && how_many(k ? to : from) > STACK_MOST) { c->r[2] = 0; return 1; }
         if (kind == 2 && game_call(c, STORAGE_OF, (uint32_t)(int32_t)it, 0, 0, 0) != MEM_R32(MENU_STORAGE)) {
             c->r[2] = 0;
             return 1;
@@ -1419,6 +1424,8 @@ static int amount_room(uint32_t from, uint32_t to) {
         if (room < most) most = room;
     } else if (b) {
         return 0;
+    } else if (in_bag(to) && most > STACK_MOST) {
+        most = STACK_MOST;
     }
     return most;
 }

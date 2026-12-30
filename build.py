@@ -534,6 +534,8 @@ def build_3ds(jobs, clean, ui):
         shell = [bash, '-lc', 'cd "$(cygpath -u "$HMBTN_ROOT")" && ' + cmd]
     if subprocess.call(shell, cwd=ROOT, env=dict(os.environ, HMBTN_ROOT=ROOT)):
         sys.exit('3DS BUILD FAILED')
+    if subprocess.call([sys.executable, os.path.join(ROOT, 'tools', 'check_3dsx.py'), os.path.join(ROOT, 'build', '3ds', 'hmbtn.3dsx')]):
+        sys.exit('3DS BUILD FAILED')
     return os.path.join(ROOT, 'build', '3ds', 'hmbtn.3dsx')
 
 
@@ -617,6 +619,8 @@ def main():
         img = img or make_translated_image(lang, disc_path, out_dir)
         extract_dir = extract_translated(lang, img)
     recompile(opt('--clean'), lang, extract_dir)
+    subprocess.check_call([sys.executable, os.path.join(ROOT, 'tools', 'mod_art.py'), os.path.join(ROOT, 'extract'),
+                           os.path.join(ROOT, 'generated')])        # this mod's pictures, from the player's disc
     if opt('--3ds'):
         os.makedirs(out_dir, exist_ok=True)
         shutil.copy2(build_3ds(jobs, opt('--clean'), ui), os.path.join(out_dir, 'hmbtn.3dsx'))

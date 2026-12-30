@@ -2,6 +2,7 @@
  * (HarvestMoonBTN.pak, see cdpak.c) or a disc image (.cue/.bin, Mode2/2352), including XA-ADPCM streaming audio with the hardware's
  * 37800->44100 Hz zigzag interpolation. */
 #include "psx.h"
+#include "psx_recomp.h"
 #include <ctype.h>
 
 #define SECTOR_RAW 2352
@@ -71,7 +72,7 @@ bool cdrom_open_image(const char *path) {
     return disc_sectors > 16;
 }
 
-int cdrom_read_sector_raw(uint32_t lba, uint8_t *buf) {
+static int read_sector(uint32_t lba, uint8_t *buf) {
     if (use_pak) return cdpak_read_sector(lba, buf);
     if (!disc || lba >= disc_sectors) { memset(buf, 0, SECTOR_RAW); return 0; }
 #ifdef __3DS__
@@ -80,6 +81,12 @@ int cdrom_read_sector_raw(uint32_t lba, uint8_t *buf) {
     fseek(disc, (long)lba * SECTOR_RAW, SEEK_SET);
     if (fread(buf, 1, SECTOR_RAW, disc) != SECTOR_RAW) return 0;
     return 1;
+}
+
+int cdrom_read_sector_raw(uint32_t lba, uint8_t *buf) {
+    int ok = read_sector(lba, buf);
+    if (ok) new_item_sector(lba, buf);              /* (newitems.c) */
+    return ok;
 }
 
 /* simple ISO9660 path lookup ("\\DIR\\FILE.EXT;1" style or "DIR/FILE") */

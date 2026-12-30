@@ -69,6 +69,22 @@
 #define BIN_HIGH 300                /* from above the bin's top */
 #define BIN_SIDE 100                /* ... and up to twice this to each side */
 
+/* The basket as a box (bagstack): 8 places of 9 things, whatever goes in the rucksack; it is carried in the hands, where X opens it (3ds/ui.c).
+ * They are kept where its count and its kinds were (56 bytes the game saves): how many things (+0), the places
+ * (+2, 6 bytes each) and BOX_MARK (+50, the count of a kind before, at most 30). Its menu is the cabinet's, as the
+ * bin's (B_OPEN 2). Thrown in, a thing goes to its place; at the bin what can be shipped is. */
+#define BOX_PLACES 8
+#define BOX_AT (BASKET + 2u)
+#define BOX_MARK 0x4242u
+#define BOX_MOST 9
+#define BASKET_ITEM 100
+#define PLAYER 0x80071A00u
+#define BOX_NOT_NOW (0x20801870u | 0x4000014Au)
+#define BASKET_IN_BIN 0x800F3EF0u
+static int menu_places(void) { return MEM_R16(B_OPEN) == 2 ? BOX_PLACES : BIN_PLACES; }
+static volatile int box_asked;
+static int passing;                 /* an old basket's things, on their way to the bin: the game's own */
+
 static int closing;                 /* the menu's own shipping: not one more for the list */
 
 static uint32_t call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1) {
@@ -91,6 +107,120 @@ static int piles(int16_t item) { return (int8_t)MEM_R8(item_info(item) + 2u) != 
 
 static void list_clear(void) {
     for (uint32_t i = 0; i < BIN_PLACES * 6; i += 2) MEM_W16(B_LIST + i, 0);
+}
+
+/* the cabinet's menu over other places (as 800F6778 opens the cabinet and the X action marks the menu open: p2.c,
+ * trade_open) */
+static void menu_open(CPU *c, int what, uint32_t list, int places) {
+    for (uint32_t i = 0; i < CABINET_PLACES * 6; i += 2) {
+        MEM_W16(B_STASH + i, MEM_R16(CABINET + i));
+        MEM_W16(CABINET + i, i < (uint32_t)places * 6 ? MEM_R16(list + i) : 0);
+    }
+    MEM_W16(B_OPEN, (uint16_t)what);
+    p2_menu_vram_keep();
+    call(c, MENU_RESET, 0, 0);
+    MEM_W32(MENU_FLAGS, MEM_R32(MENU_FLAGS) | 0x00020000u);
+    call(c, MENU_SOUND, 3, 0);
+    MEM_W32(MENU_STATE, 4);
+    call(c, 0x800226D8u, 0, 0);
+    call(c, 0x80017B18u, 0, 0);
+    call(c, MENU_TEXT, 3, ITEMS_TEXT);
+    MEM_W32(MENU_FLAGS, MEM_R32(MENU_FLAGS) | 0x18000000u);
+}
+static void menu_closed(void) {
+    for (uint32_t i = 0; i < CABINET_PLACES * 6; i += 2) MEM_W16(CABINET + i, MEM_R16(B_STASH + i));
+    MEM_W16(B_OPEN, 0);
+    p2_menu_vram_back();
+}
+
+/* ------------------------------------------------------------------ the basket */
+int basket_box(void) { return g_cfg.bagstack && MEM_R16(BASKET + 50u) == BOX_MARK; }
+int basket_menu(void) { return MEM_R16(B_OPEN) == 2; }
+void basket_ask(void) { box_asked = 1; }
+int basket_carried(void) {
+    if (MEM_R16(PLAYER + HAND) == BASKET_ITEM) return 1;
+    for (uint32_t i = 0; i < 8; i++) if (MEM_R16(PLAYER + 0xC0u + i * 6) == BASKET_ITEM) return 1;
+    return 0;
+}
+static int bag_thing(int16_t item) {
+    return item > 0 && item != BASKET_ITEM && (item < 350 || item_is_new(item)) && MEM_R32(item_info(item) + 24u) >> 31;
+}
+static void box_count(void) {
+    int n = 0;
+    for (uint32_t i = 0; i < BOX_PLACES; i++) if (MEM_R16(BOX_AT + i * 6)) n += MEM_R16(BOX_AT + i * 6 + 4) ? MEM_R16(BOX_AT + i * 6 + 4) : 1;
+    MEM_W16(BASKET, (uint16_t)n);
+}
+/* a basket from before: what is in it is only its price: shipped */
+static void box_begin(CPU *c) {
+    if (basket_box()) return;
+    if (MEM_R16(BASKET)) { passing = 1; call(c, BASKET_IN_BIN, 0, 0); passing = 0; }
+    for (uint32_t i = 0; i < 56; i += 2) MEM_W16(BASKET + i, 0);
+    MEM_W16(BASKET + 50u, BOX_MARK);
+}
+/* n of a thing to its places: how many did not fit */
+static int box_put(int16_t item, uint16_t more, int n) {
+    for (int pass = piles(item) ? 0 : 1; pass < 2; pass++)
+        for (uint32_t i = 0; i < BOX_PLACES && n > 0; i++) {
+            uint32_t e = BOX_AT + i * 6;
+            if (pass ? MEM_R16(e) != 0 : (int16_t)MEM_R16(e) != item) continue;
+            int had = pass ? 0 : MEM_R16(e + 4) ? MEM_R16(e + 4) : 1, k = (piles(item) ? BOX_MOST : 1) - had;
+            if (k > n) k = n;
+            if (k <= 0) continue;
+            if (pass) { MEM_W16(e, (uint16_t)item); MEM_W16(e + 2, more); }
+            MEM_W16(e + 4, (uint16_t)(had + k));
+            n -= k;
+        }
+    return n;
+}
+
+/* entry of 800F3E44 (a0 a thing thrown or put in the basket; v0 0, 1 it is full) */
+int basket_throw_in(CPU *c) {
+    if (!g_cfg.bagstack || g_view2_run) return 0;
+    int16_t item = (int16_t)c->r[4];
+    box_begin(c);
+    c->r[2] = box_put(item, 0, 1) ? 1u : 0u;
+    box_count();
+    return 1;
+}
+
+/* entry of 800F3EF0: the basket at the bin (v0 1: something was shipped) */
+int basket_ship(CPU *c) {
+    if (!g_cfg.bagstack || g_view2_run || passing) return 0;
+    int some = 0;
+    box_begin(c);
+    for (uint32_t i = 0; i < BOX_PLACES; i++) {
+        uint32_t e = BOX_AT + i * 6;
+        int16_t item = (int16_t)MEM_R16(e);
+        if (!item || !shippable(item)) continue;
+        for (int n = MEM_R16(e + 4) ? MEM_R16(e + 4) : 1; n > 0; n--) call(c, SHIP, (uint16_t)item, 0);
+        for (uint32_t j = 0; j < 6; j += 2) MEM_W16(e + j, 0);
+        some = 1;
+    }
+    box_count();
+    c->r[2] = (uint32_t)some;
+    return 1;
+}
+
+/* each tick: its menu when asked for and closed */
+static void basket_tick(CPU *c) {
+    if (g_view2_run) return;
+    if (!g_cfg.bagstack) return;
+    if (basket_menu()) {
+        if (MEM_R32(MENU_FLAGS) & MENU_OPEN) return;
+        for (uint32_t i = 0; i < BOX_PLACES * 6; i += 2) MEM_W16(BOX_AT + i, 0);
+        for (uint32_t i = 0; i < CABINET_PLACES; i++) {     /* (tidied, a pile may have more than 9) */
+            uint32_t e = CABINET + i * 6;
+            if (MEM_R16(e)) box_put((int16_t)MEM_R16(e), MEM_R16(e + 2), MEM_R16(e + 4) ? MEM_R16(e + 4) : 1);
+        }
+        box_count();
+        menu_closed();
+        return;
+    }
+    if (!box_asked) return;
+    box_asked = 0;
+    if (MEM_R16(PLAYER + HAND) != BASKET_ITEM || MEM_R16(B_OPEN) || (MEM_R32(PLAYER + PLAYER_FLAGS) & BOX_NOT_NOW) || (MEM_R32(MENU_FLAGS) & 0x18000000u)) return;
+    box_begin(c);
+    menu_open(c, 2, BOX_AT, BOX_PLACES);
 }
 
 /* the list is the bin's only while the bin's gold is the one it saw */
@@ -187,21 +317,7 @@ int ship_bin_open(CPU *c) {
         }
     if (!found) return 0;
     list_check();
-    for (uint32_t i = 0; i < CABINET_PLACES * 6; i += 2) {
-        MEM_W16(B_STASH + i, MEM_R16(CABINET + i));
-        MEM_W16(CABINET + i, i < BIN_PLACES * 6 ? MEM_R16(B_LIST + i) : 0);
-    }
-    MEM_W16(B_OPEN, 1);
-    p2_menu_vram_keep();
-    /* as 800F6778 opens the cabinet and the X action marks the menu open (p2.c, trade_open) */
-    call(c, MENU_RESET, 0, 0);
-    MEM_W32(MENU_FLAGS, MEM_R32(MENU_FLAGS) | 0x00020000u);
-    call(c, MENU_SOUND, 3, 0);
-    MEM_W32(MENU_STATE, 4);
-    call(c, 0x800226D8u, 0, 0);
-    call(c, 0x80017B18u, 0, 0);
-    call(c, MENU_TEXT, 3, ITEMS_TEXT);
-    MEM_W32(MENU_FLAGS, MEM_R32(MENU_FLAGS) | 0x18000000u);
+    menu_open(c, 1, B_LIST, BIN_PLACES);
     return 1;
 }
 
@@ -211,7 +327,7 @@ uint32_t shipbin_title(uint32_t a3) {
     if (!MEM_R16(B_OPEN)) return a3;
     static const char *const name[6] = { "Shipping Bin", "Caixa de envio", "Kotak Kirim", "Shipping Bin",
                                          "Caja de envío", "しゅっかばこ" };
-    text_write(B_TITLE, B_TITLE_N, name[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
+    text_write(B_TITLE, B_TITLE_N, basket_menu() ? "Basket" : name[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
     return B_TITLE;
 }
 
@@ -222,7 +338,7 @@ void shipbin_text_loaded(void) {
     static const char *const ask[6] = { "I wonder what's in the\nshipping bin?", "O que tem na caixa de envio?",
                                         "Apa isi kotak kirim ini?", "Was ist wohl in der\nVersandkiste?",
                                         "¿Qué hay en la caja de envío?", "しゅっかばこに なにが あるかな?" };
-    text_put_own(ask[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
+    text_put_own(basket_menu() ? "What is in the basket?" : ask[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
 }
 
 /* entry of 800F7D34 (a0 / a2 the slot and page moved from, a1 / a3 to; slots 9-16 the storage's
@@ -232,12 +348,12 @@ int ship_bin_refuses(CPU *c, int32_t fs, int32_t ts, int32_t fp, int32_t tp) {
     if (!MEM_R16(B_OPEN)) return 0;
     int32_t slot[2] = { fs, ts }, page[2] = { fp, tp };
     for (int k = 0; k < 2; k++)
-        if (slot[k] >= 9 && page[k] * 8 + slot[k] - 9 >= BIN_PLACES) return 1;
+        if (slot[k] >= 9 && page[k] * 8 + slot[k] - 9 >= menu_places()) return 1;
     for (int k = 0; k < 2; k++) {       /* what lands in the storage: from's to a place there, to's back */
         if (slot[1 - k] < 9 || slot[k] >= 9) continue;
         uint32_t e = call(c, MENU_PLACE, (uint32_t)slot[k], (uint32_t)page[k]);
         int16_t item = (int16_t)MEM_R16(e);
-        if (item && !shippable(item)) return 1;
+        if (item && !(basket_menu() ? bag_thing(item) : shippable(item))) return 1;
     }
     return 0;
 }
@@ -250,7 +366,7 @@ int ship_bin_move(CPU *c) {
 
 /* entry of 800D57A4 (a0 an item: the storage it goes to, 1 the cabinet) */
 int ship_bin_kind(CPU *c) {
-    if (!MEM_R16(B_OPEN) || !shippable((int16_t)c->r[4])) return 0;
+    if (!MEM_R16(B_OPEN) || !(basket_menu() ? bag_thing((int16_t)c->r[4]) : shippable((int16_t)c->r[4]))) return 0;
     c->r[2] = 1;
     return 1;
 }
@@ -277,7 +393,8 @@ static void unship(CPU *c, int16_t item, int n) {
 
 /* the farm's tick's end (800C1874): the bin's menu closed */
 void ship_bin_tick(CPU *c) {
-    if (!MEM_R16(B_OPEN) || (MEM_R32(MENU_FLAGS) & MENU_OPEN)) return;
+    basket_tick(c);
+    if (MEM_R16(B_OPEN) != 1 || (MEM_R32(MENU_FLAGS) & MENU_OPEN)) return;
     int16_t seen[BIN_PLACES * 2];
     int ns = 0;
     for (int w = 0; w < 2; w++)

@@ -402,6 +402,137 @@ uint32_t between_call(CPU *c, uint32_t func, uint32_t a0, uint32_t a1);     /* a
 int pile_amount_asked(int *n, int *most);              /* a storage menu asks how many of a pile */
 void fish_item(CPU *c);
 uint32_t fish_caught(uint32_t item);
+/* items the game never had (newitems.c) */
+#define NEW_ITEM 19030u
+enum { ITEM_ELLI_LEAVES, ITEM_BLACK_GRASS, ITEM_MYTHIC_STONE, ITEM_TELEPORT_STONE, ITEM_GODDESS_GEM, ITEM_KAPPA_GEM, ITEM_GODDESS_JEWEL, ITEM_KAPPA_JEWEL,
+       ITEM_PINK_DIAMOND, ITEM_ALEXANDRITE, ITEM_DIAMOND, ITEM_EMERALD, ITEM_RUBY, ITEM_TOPAZ, ITEM_PERIDOT, ITEM_FLUORITE, ITEM_AGATE, ITEM_AMETHYST,
+       ITEM_SAND_ROSE, ITEM_MOON_STONE,
+       ITEM_EGG_P, ITEM_EGG_X, ITEM_MAYO_P, ITEM_MAYO_X, ITEM_MILK_P, ITEM_MILK_X, ITEM_CHEESE_P, ITEM_CHEESE_X, ITEM_WOOL_P, ITEM_WOOL_X, ITEM_YARN_P, ITEM_YARN_X, NEW_ITEMS };
+/* the animals' products of the two best grades (products.c) */
+#define PRIZE_HOURS 600
+uint32_t product_like(uint32_t item);      /* the golden one it is like; any other item: itself */
+uint32_t product_grade(CPU *c, uint32_t animal, uint32_t item);
+void product_made(uint32_t to, uint32_t of);
+void product_egg_laid(CPU *c, uint32_t item);
+uint32_t product_egg_id(uint32_t item);
+uint32_t product_egg_draw(uint32_t item);
+void product_egg_drawn(void);
+void products_tick(void);
+void title_logo(CPU *c);                   /* the title's logo on its way to the video memory (newitems.c) */
+#define NEW_RECIPES 5
+int recipe_on(int r);
+int stacks_left(void);                       /* piles in the rucksack or something in the box: bagstack can't go off yet (mine.c) */
+extern const uint16_t new_recipes[NEW_RECIPES][6];     /* the dish's place among the new items, what it is made of (newitems.c) */
+void products_prize(void);
+int egg_kind(int id);                       /* 0 a golden egg, 1 a P's, 2 an X's (bestgoods); -1 */
+void egg_colours(int kind, const uint16_t *from, uint16_t *to);
+int  products_farm(CPU *c);                /* debugmode: how many animals were added; ready again; gone */
+void products_ready(CPU *c);
+int  products_gone(void);
+int  pasture_hours(uint32_t animal);
+void pasture_card_save(void);
+void pasture_card_load(void);
+/* the basket as a box of 8 places (shipbin.c) */
+int  basket_box(void);
+int  basket_carried(void);
+int  basket_menu(void);                    /* its menu is up */
+void basket_ask(void);
+int  basket_throw_in(CPU *c);
+int  basket_ship(CPU *c);
+
+int item_is_new(int id);
+void item_paint(int id, uint8_t *b);        /* the 2048 bytes of that picture made its own */
+const char *item_new_name(int id);
+const char *item_new_text(int id);
+void new_items_tick(void);
+uint32_t item_picture_at(uint32_t at);
+uint32_t item_text_at(uint32_t file, uint32_t at);
+uint32_t item_pieces(uint32_t more, uint32_t next);
+uint32_t item_piece(uint32_t first);
+void new_item_sector(uint32_t lba, uint8_t *raw);
+int new_item_cooked(CPU *c);
+int new_dish_name(CPU *c);
+int item_icon(int id);                     /* whose picture a thing has: a mayonnaise's is a jar's (bestgoods) */
+uint32_t new_item_sprite_likes(uint32_t like, uint32_t sprite, int item);
+void new_items_renumber(void);
+/* the mines of 255 floors and what comes with them (mine.c) */
+enum { TELEPORT_SPRING_MINE = 15, TELEPORT_LAKE_MINE = 16, TELEPORT_PLACES = 17 };
+enum { DEBUG_FULL = 1, DEBUG_JEWELS, DEBUG_STONES, DEBUG_SPRING, DEBUG_LAKE, DEBUG_FLOOR_1, DEBUG_FLOOR_10, DEBUG_FLOOR_50, DEBUG_SPECIAL, DEBUG_SEASON, DEBUG_FORGET, DEBUG_REST, DEBUG_HOUSE, DEBUG_FOOD, DEBUG_BLESS, DEBUG_PRIZE, DEBUG_GOODS, DEBUG_BASKET, DEBUG_ANIMALS, DEBUG_READY, DEBUG_NO_ANIMALS,
+       DEBUG_LUCKY = 1 << 8, DEBUG_FREE = 1 << 9, DEBUG_LADDERS = 1 << 10, DEBUG_TELEPORT = 1 << 11 };     /* from 1 << 8: on or off */
+void mine_reset(void);
+void mine_down(void);
+void mine_built(void);
+void mine_draw(CPU *c);
+int mine_solid(CPU *c);
+int mine_no_dig(void);
+int mine_dig_at(CPU *c);
+uint32_t mine_ladder_here(uint32_t roll_says);
+int mine_dig_item(CPU *c);
+uint32_t mine_item_known(uint32_t known, uint32_t id);
+int mine_hammer(CPU *c);
+uint32_t mine_hammer_gave(uint32_t v);
+void mine_thrown(uint32_t item);
+void mine_tool_used(int tool);
+const char *mine_carter(int tool);
+void mine_tick(void);
+int mine_on(void);
+int mine_floor(void);
+void mine_card_save(void);
+void mine_card_load(void);
+void forge_talk_start(uint32_t villager, uint32_t player);
+void forge_text_loaded(void);
+void forge_menu_answered(uint32_t answer);
+uint32_t forge_script(uint32_t yes, uint32_t at);
+int bag_count(int id);
+int teleport_ready(void);
+const char *teleport_to(int place);                     /* NULL, or why not */
+void debug_do(int what);
+uint32_t debug_flags(void);
+int curse_state(int tool);                              /* curse.c, by the tool (0 the sickle .. 5 the rod) */
+int curse_tool(int id);
+void curse_set(int tool, int state);
+int curse_all_blessed(void);
+int curse_find(int tool, int any);                      /* 1 = it is cursed now */
+void ui_said(const char *s);                            /* 3ds/ui.c */
+int ui_item_x(void);
+void new_item_try(void);
+void curse_tick(void);                                  /* the cursed hammer (bigmine, curse.c) */
+void curse_dig(CPU *c);
+uint32_t curse_cost(uint32_t cost);
+int curse_switch(void);
+int curse_menu_move(CPU *c);
+int curse_window_move(CPU *c);
+int curse_holds(void);
+int curse_of(int tool);
+int curse_in_hand(void);
+uint32_t curse_charge(uint32_t level);
+uint32_t curse_pose(uint32_t tool);
+enum { CURSE_NONE, CURSED, BLESSED, MYTHIC };
+uint32_t curse_tires(uint32_t tired);
+uint32_t curse_giving_up(uint32_t past);
+void curse_charging(CPU *c);
+void curse_smash(CPU *c);
+int curse_squares(CPU *c);
+uint32_t curse_power(uint32_t power);
+uint32_t curse_rod(uint32_t id);
+uint32_t curse_rod_cost(uint32_t cost);
+uint32_t curse_roll(CPU *c, uint32_t roll);
+uint32_t curse_catch(uint32_t item);
+void curse_try_next(void);
+int curse_glow(void);
+int curse_rod_colours(uint16_t *three);
+uint32_t curse_shade(uint32_t c, int glow, int which);
+void curse_pictures_loaded(void);
+void curse_thin(uint16_t *pal, int state, int trail);
+const uint16_t *curse_cel(int set, int picture, int glow, uint16_t *pal, int *w, int *h);
+int curse_can_most(int id);
+uint32_t curse_filled(uint32_t most);
+uint32_t curse_pours(uint32_t had, uint32_t left);
+int curse_icon(int id, uint16_t *out);
+void curse_talk_start(uint32_t villager, uint32_t player);
+void curse_text_loaded(void);
+enum { CURSE_FOUND = 1, CURSE_STUCK, CURSE_REFUSED, CURSE_NOW };       /* CURSE_NOW + its state */
+void curse_said(int what);                              /* 3ds/ui.c: a note on the bottom screen */
 void mine_dig_spot(CPU *c);                             /* the whole mine floor digs (minedig) */
 uint32_t mine_ladder_roll(uint32_t below);
 uint32_t bag_stack_full(CPU *c, uint32_t last);        /* piles in the rucksack (bagstack) */

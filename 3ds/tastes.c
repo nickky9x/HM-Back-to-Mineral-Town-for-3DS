@@ -32,31 +32,43 @@ static volatile bool dirty, ready;
 static volatile bool bak, broken;           /* the next writing keeps the file there is: as .bak, as .bad */
 static volatile int news;                   /* person << 8 | what they think, + 1 << 16 */
 
-int taste_kind(int item) {
+/* What was found of a new item is kept with the bits of things 1 to 32: these are tools, never given, so
+ * neither the file nor the states change. */
+_Static_assert(TASTE_NEW == NEW_ITEMS, "the new items");
+int taste_index(int item) { return item > 0 && item < TASTE_ITEMS ? item : item_is_new(item) ? item - (int)NEW_ITEM + TASTE_ITEMS : 0; }
+int taste_item(int i) { return i < TASTE_ITEMS ? i : i - TASTE_ITEMS + (int)NEW_ITEM; }
+static int bit_of(int item) { int i = taste_index(item); return i < TASTE_ITEMS ? i : i - TASTE_ITEMS + 1; }
+
+static int row_of(int item) {               /* its row of the table of tastes, -1 not for giving */
     u32 things = MEM_R32(0x8006C858u), at = things + (u32)item * 40;
-    if (item <= 0 || item >= TASTE_ITEMS || things >> 21 != 0x80000000u >> 21) return -1;
+    if (!taste_index(item) || things >> 21 != 0x80000000u >> 21) return -1;
     if (MEM_R16(at) & 0x4180) return -1;                /* (not to be given; animals, only shown) */
     int k = (s16)MEM_R16(at + 14);
-    return k < 0 || k > 255 ? -1 : k;
+    return k < 0 || (k > 199 && !item_is_new(item)) ? -1 : k;
+}
+int taste_kind(int item) {                  /* 0 to 199 the game's (the P and X products have the golden ones'), from 200 ours */
+    int k = row_of(item);
+    return k < 200 ? k : 200 + item - (int)NEW_ITEM;
 }
 
 int taste_of(int person, int item) {
-    int k = taste_kind(item);
+    int k = row_of(item);
     u32 tastes = MEM_R32(0x8006C86Cu);
     if (k < 0 || person < 0 || person >= TASTE_PEOPLE || tastes >> 21 != 0x80000000u >> 21) return -1;
     int t = MEM_R32(tastes + (u32)k * 16 + (u32)(person / 10) * 4) >> (person % 10 * 3) & 7;
     return t < 5 ? t : -1;
 }
 
-bool taste_known(int person, int item) { return found[person][item / 32] >> (item & 31) & 1; }
+bool taste_known(int person, int item) { int b = bit_of(item); return found[person][b / 32] >> (b & 31) & 1; }
 
 int taste_news(void) { int n = news; news = 0; return n; }
 
 static void given(int person, int like) {
     int item = MEM_R16(HAND_ITEM);
     if (item == WRAPPED) item = MEM_R16(HAND_ITEM + 2);
-    if (person <= 0 || person >= TASTE_PEOPLE || item <= 0 || item >= TASTE_ITEMS || taste_of(person, item) != like || taste_known(person, item)) return;
-    found[person][item / 32] |= 1u << (item & 31);
+    if (person <= 0 || person >= TASTE_PEOPLE || !taste_index(item) || taste_of(person, item) != like || taste_known(person, item)) return;
+    int b = bit_of(item);
+    found[person][b / 32] |= 1u << (b & 31);
     news = 1 << 16 | person << 8 | like;
     LOGI("taste: person %d, item %d: %d", person, item, like);
 }

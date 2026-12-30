@@ -317,7 +317,7 @@ typedef struct {
     int  shipreach;             /* a thrown item falling near a shipping bin goes in (fixes.c) */
     int  shipfree;              /* shipreach looks around at no cost in game time (recordings before it: 0) */
     int  eggreach;              /* the eggs on the floor are picked up from wider (fixes.c) */
-    int  bagstack;              /* the items pile up to 99 in a place of the rucksack (fixes.c) */
+    int  bagstack;              /* the items pile up to 9 in a place of the rucksack (fixes.c), and the basket is a box of 8 places (shipbin.c) */
     int  shipopen;              /* X opens the shipping bin: take back what went in today (shipbin.c) */
     int  pileamount;            /* the storage menus ask how many of a pile go (fixes.c, with bagstack) */
     int  bigfridge;             /* TV Shopping sells a big fridge: 64 more places (fridge.c) */
@@ -338,6 +338,9 @@ typedef struct {
     int  giftback;              /* a gift worth no friendship is not taken (giftback.c) */
     int  soundboost;            /* 3DS: the sound louder, 1 = as the game makes it, up to 4 times (3ds/audio_3ds.c) */
     int  easyfish;              /* fishing: a sound at the bite, a longer moment to reel in, shorter waits, half the junk (fixes.c) */
+    int  bigmine;               /* Friends of Mineral Town's mines: 255 floors (mine.c), the cursed tools (curse.c), the jewels, the Teleport Stone, Elli Leaves */
+    int  bestgoods;             /* the animals' P and X products, their dishes and pictures (products.c, newitems.c) */
+    int  debugmode;             /* testing: the page of shortcuts */
     int  minedig;               /* the mine's edges and the squares around the way down can give ore (fixes.c) */
     int  tvmark;                /* a TV over the TV on Saturdays until TV Shopping is watched (marks.c) */
     int  mailmark;              /* an envelope over the mailbox while a letter waits (marks.c) */

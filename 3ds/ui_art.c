@@ -355,13 +355,15 @@ const u16 *art_head(int face) {
  * The tables before it say which: first picture of the first animation -> its piece -> a rectangle. */
 #define ITEM_PICTURES 0x3C19000u
 const u16 *art_item(int item, int *w, int *h) {
-    static struct { bool tried; u8 w, h; u16 *px; } kept[TASTE_ITEMS];
+    static struct { bool tried; u8 w, h; u16 *px; } kept[TASTE_ALL];
     static u8 b[2048];
     static u16 px[8 * 32], pal[16];
-    if (item <= 0 || item >= TASTE_ITEMS) return NULL;
+    int id = item;
+    if (!(item = taste_index(id))) return NULL;
     if (!kept[item].tried) {
         kept[item].tried = true;
-        if (!art_read(ITEM_PICTURES + (u32)item * 2048u, b, sizeof b)) return NULL;
+        if (!art_read(ITEM_PICTURES + (u32)item_icon(id) * 2048u, b, sizeof b)) return NULL;
+        item_paint(id, b);
         const u8 *k = b + 0x100;
         u32 size = sizeof b - 0x100;
         int x = 0, y = 0, pw = 0, ph = 0, pal_x = -1, pal_y = 0;

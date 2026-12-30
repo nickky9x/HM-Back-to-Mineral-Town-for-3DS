@@ -84,7 +84,61 @@ static int tool_shown(CPU *c) {
 }
 
 /* the rows recoloured last: the game's palette and ours (it loads a palette only when it changes) */
-static struct { int x, y, outfit, tool; uint16_t game[PAL_LEN], ours[PAL_LEN]; } done[4];
+static struct { int x, y, outfit, tool, curse, palette, picture; uint16_t game[PAL_LEN], ours[PAL_LEN]; } done[4];
+
+/* The cursed tools' colours (curse.c). The body's palettes with a tool have the tool's colours from 224 on; while
+ * the fourth and fifth levels are charged the player strains, red in the face, and has another (176), where the
+ * tool's are in among his: these */
+static int tool_colour(int palette, int i) {        /* 0 none, 1 + which of the 32 (straining, the nearest of them) */
+    static const uint8_t STRAIN[] = { 88, 123, 130, 149, 153, 166, 182, 186, 196, 206, 216, 222, 225, 229, 234, 240, 243, 247, 249, 251, 253, 255 };
+    static const uint8_t LIKE[] = { 0, 0, 0, 1, 1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 11, 13, 16, 17, 25, 26, 27, 28 };
+    if (palette != 176) return i >= 224 ? i - 223 : 0;
+    for (size_t k = 0; k < sizeof STRAIN; k++) if (STRAIN[k] == i) return 1 + LIKE[k];
+    return 0;
+}
+
+/* the body's part of the picture being built (as 80016C08 finds it: place 128 is the body's), 12 bytes: its
+ * picture's number, its palette's; 0 none */
+static uint32_t parts_of(int *n) {
+    uint32_t s = PLAYER + 608, steps = MEM_R32(s + 40) + MEM_R8(s + 4) * 4u;
+    uint32_t step = MEM_R32(s + 44) + MEM_R16(steps + 2) + MEM_R8(s + 5) * 10u;
+    *n = 0;
+    if (MEM_R16(step) > 0xFFFDu) return 0;
+    uint32_t picture = MEM_R32(s + 32) + MEM_R16(step) * 4u;
+    *n = (int16_t)MEM_R16(picture);
+    return MEM_R32(s + 36) + MEM_R16(picture + 2);
+}
+
+static uint32_t body_part(void) {
+    int n;
+    for (uint32_t part = parts_of(&n); n > 0; n--, part += 12)
+        if (MEM_R8(part + 9) == 128) return part;
+    return 0;
+}
+
+/* Two of the straining pictures (the hammer's and the axe's from behind) have one dot of the vein on the cap in a
+ * colour of the tool: it takes the cap's nearest (167). The hoe's and the can's have
+ * some of the glove's and the ear's on the tool. at: the picture's place in VRAM, 8 bits a dot */
+static void cap_dot(int picture, int x, int y) {
+    static const struct { int16_t picture; uint8_t x, y, colour, to; } DOT[] = { { 179, 6, 21, 182, 167 }, { 195, 8, 21, 196, 167 }, { 188, 23, 1, 188, 229 }, { 189, 23, 1, 188, 229 },
+        { 188, 26, 24, 134, 130 }, { 188, 26, 25, 134, 130 }, { 189, 26, 24, 134, 130 }, { 189, 26, 25, 134, 130 }, { 180, 23, 14, 134, 149 }, { 181, 23, 14, 134, 149 } };
+    for (size_t i = 0; i < sizeof DOT / sizeof DOT[0]; i++) {
+        int high = (DOT[i].x & 1) * 8;
+        if (DOT[i].picture != picture) continue;
+        int vx = x + DOT[i].x / 2, vy = y + DOT[i].y;
+        if (vx < 0 || vx >= 1024 || vy < 0 || vy >= 512) continue;
+#ifdef __3DS__
+        uint16_t two = gpu_vram_rect(vx, vy, 1, 1)[vy * 1024 + vx];
+#else
+        uint16_t two = gpu_vram()[vy * 1024 + vx];
+#endif
+        if ((two >> high & 255) != DOT[i].colour) continue;       /* (odd x: the high byte) */
+        gpu_write_gp0(0xA0000000u);
+        gpu_write_gp0((uint32_t)vy << 16 | (uint32_t)vx);
+        gpu_write_gp0(1u << 16 | 1u);
+        gpu_write_gp0((two & ~(255u << high)) | (uint32_t)DOT[i].to << high);
+    }
+}
 
 static void send_row(int x, int y, const uint16_t *pal) {
     gpu_write_gp0(0xA0000000u);
@@ -93,14 +147,170 @@ static void send_row(int x, int y, const uint16_t *pal) {
     for (int i = 0; i < PAL_LEN; i += 2) gpu_write_gp0(pal[i] | (uint32_t)pal[i + 1] << 16);
 }
 
+static void send_dots(int x, int y, int w, int h, const uint16_t *dots) {
+    if (x < 0 || x + w > 1024 || y < 0 || y + h > 512) return;
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)y << 16 | (uint32_t)x);
+    gpu_write_gp0((uint32_t)h << 16 | (uint32_t)w);
+    int n = w * h;
+    for (int i = 0; i < n; i += 2) gpu_write_gp0(dots[i] | (uint32_t)(i + 1 < n ? dots[i + 1] : 0) << 16);
+}
+
+/* The parts with 16 colours of their own (places 129 on): the trail of a swing (its palettes: one a level of the
+ * tool) and, in the pictures of the can being filled (they come from the disc for it), the can */
+#define FILLING 82
+static void thin_parts(uint32_t places, int curse, int filling) {
+    static struct { int picture, curse; uint16_t game[16], ours[16]; } did[10];
+    int n;
+    for (uint32_t part = parts_of(&n); n > 0; n--, part += 12) {
+        int k = MEM_R8(part + 9) - 128, palette = MEM_R16(part + 2), picture = MEM_R16(part), w = 0, h = 0;
+        if (k < 1 || k > 9 || (!filling && !((palette >= 218 && palette <= 223 && palette != 222) || palette == 249))) continue;
+        uint32_t at = places + (uint32_t)k * 8;
+        int x = (int16_t)MEM_R16(at), y = (int16_t)MEM_R16(at + 2);
+        if (x < 0 || x + 16 > 1024 || y < 0 || y >= 512) continue;
+#ifdef __3DS__
+        const uint16_t *row = gpu_vram_rect(x, y, 16, 1) + y * 1024 + x;
+#else
+        const uint16_t *row = gpu_vram() + y * 1024 + x;
+#endif
+        if (memcmp(row, did[k].ours, sizeof did[k].ours)) memcpy(did[k].game, row, sizeof did[k].game);
+        else if (did[k].picture == picture && did[k].curse == curse) row = NULL;       /* ours already */
+        uint16_t pal[16];
+        memcpy(pal, did[k].game, sizeof pal);
+        curse_thin(pal, curse, !filling);
+        const uint16_t *dots = curse_cel(filling, picture, curse & 3, pal, &w, &h);
+        if (dots) send_dots((int16_t)MEM_R16(at + 4), (int16_t)MEM_R16(at + 6), w, h, dots);
+        if (!row) continue;
+        did[k].picture = picture;
+        did[k].curse = curse;
+        memcpy(did[k].ours, pal, sizeof pal);
+        send_dots(x, y, 16, 1, pal);
+    }
+}
+
+/* ------------------------------------------------------------------ fishing */
+/* While he fishes the player's pictures are another file's (nine: the second its palette), where the rod has no
+ * colours of its own: its dots (x | y << 6 | how light << 12), in three the pictures don't use. */
+#define FISHING_FILE 0x8007C300u
+static const uint16_t ROD_FIRST[9] = { 0, 40, 80, 130, 179, 214, 261, 318, 367 };
+static const uint8_t ROD_SIZE[8][2] = { { 23, 43 }, { 24, 46 }, { 24, 46 }, { 23, 47 }, { 19, 55 }, { 23, 45 }, { 24, 45 }, { 19, 51 } };       /* in VRAM's halfwords */
+static const uint16_t ROD_DOT[] = {
+    0x13DB, 0x141B, 0x141C, 0x141D, 0x141E, 0x141F, 0x045B, 0x045C, 0x045D, 0x045E, 0x145F, 0x1460, 0x2461, 0x2462, 0x049E, 0x049F,
+    0x04A0, 0x04A1, 0x14A2, 0x14A3, 0x24A4, 0x14E2, 0x04E3, 0x04E4, 0x14E5, 0x24E6, 0x1525, 0x0526, 0x2527, 0x2528, 0x2566, 0x1567,
+    0x0568, 0x2569, 0x25A8, 0x15A9, 0x15AA, 0x25EA, 0x15EB, 0x262C, 0x26C9, 0x16CA, 0x16CB, 0x06CC, 0x16CD, 0x16CE, 0x16CF, 0x16D0,
+    0x26D1, 0x2706, 0x2707, 0x2708, 0x2709, 0x270A, 0x270B, 0x170C, 0x170D, 0x170E, 0x170F, 0x1710, 0x0711, 0x1712, 0x1744, 0x2745,
+    0x2746, 0x1747, 0x0748, 0x0749, 0x074A, 0x074D, 0x074E, 0x074F, 0x0750, 0x0751, 0x0752, 0x1782, 0x1783, 0x1784, 0x0792, 0x27C1,
+    0x178F, 0x1790, 0x0791, 0x1792, 0x2793, 0x17CD, 0x17CE, 0x17CF, 0x17D0, 0x17D1, 0x17D2, 0x07D3, 0x180B, 0x180C, 0x280D, 0x280E,
+    0x180F, 0x0810, 0x0811, 0x0812, 0x0813, 0x184A, 0x284B, 0x284C, 0x184D, 0x084E, 0x0888, 0x2889, 0x288A, 0x188B, 0x18C7, 0x28C8,
+    0x28C9, 0x08CA, 0x1906, 0x2907, 0x1908, 0x1945, 0x2946, 0x0947, 0x2985, 0x0986, 0x29C4, 0x09C5, 0x2A03, 0x0A04, 0x1A42, 0x0A43,
+    0x0A82, 0x1AC1, 0x1348, 0x1349, 0x134A, 0x134B, 0x1385, 0x2386, 0x2387, 0x2388, 0x1389, 0x138A, 0x138B, 0x138C, 0x23C4, 0x23C5,
+    0x13C6, 0x03CA, 0x03CB, 0x13CC, 0x03CD, 0x2403, 0x1404, 0x040C, 0x140D, 0x140E, 0x2442, 0x044C, 0x044D, 0x144E, 0x2481, 0x048D,
+    0x148E, 0x048F, 0x04CD, 0x04CE, 0x14CF, 0x150D, 0x050E, 0x050F, 0x2511, 0x254D, 0x254E, 0x254F, 0x068D, 0x168E, 0x068F, 0x16CD,
+    0x16CE, 0x06CF, 0x2710, 0x2062, 0x2063, 0x009F, 0x00A0, 0x10A1, 0x10DC, 0x10DD, 0x10DE, 0x00DF, 0x111B, 0x111C, 0x011D, 0x1159,
+    0x215A, 0x015B, 0x015C, 0x1197, 0x2198, 0x1199, 0x019A, 0x11D5, 0x21D6, 0x21D7, 0x01D8, 0x0214, 0x1215, 0x2216, 0x0217, 0x1254,
+    0x1255, 0x0256, 0x2293, 0x2294, 0x1295, 0x1296, 0x0042, 0x0083, 0x1084, 0x10C5, 0x00C6, 0x1106, 0x1107, 0x1147, 0x1148, 0x1149,
+    0x1188, 0x1189, 0x018A, 0x21C9, 0x21CA, 0x11CB, 0x220A, 0x220B, 0x020C, 0x124B, 0x224C, 0x124D, 0x128C, 0x228D, 0x128E, 0x22CD,
+    0x22CE, 0x12CF, 0x230E, 0x230F, 0x0310, 0x234F, 0x2350, 0x0351, 0x2390, 0x1391, 0x0392, 0x03D0, 0x13D1, 0x03D2, 0x0411, 0x0412,
+    0x0452, 0x0453, 0x0493, 0x1494, 0x14D4, 0x02C2, 0x02C3, 0x02C4, 0x12C5, 0x12C6, 0x12C7, 0x12C8, 0x0306, 0x0307, 0x1308, 0x1309,
+    0x130A, 0x130B, 0x0349, 0x134A, 0x234B, 0x234C, 0x134D, 0x038B, 0x138C, 0x238D, 0x238E, 0x138F, 0x03CD, 0x13CE, 0x23CF, 0x13D0,
+    0x13D1, 0x140F, 0x2410, 0x2411, 0x1412, 0x1450, 0x2451, 0x2452, 0x0453, 0x1457, 0x0491, 0x1492, 0x1493, 0x0494, 0x2496, 0x1497,
+    0x14D3, 0x04D4, 0x04D5, 0x24D6, 0x24D7, 0x0514, 0x0515, 0x1516, 0x2517, 0x0555, 0x0556, 0x2557, 0x0596, 0x2597, 0x0041, 0x0042,
+    0x0083, 0x1084, 0x1085, 0x10C4, 0x10C5, 0x10C6, 0x10C7, 0x1106, 0x1107, 0x1108, 0x0147, 0x1148, 0x1149, 0x114A, 0x0188, 0x1189,
+    0x118A, 0x118B, 0x01C9, 0x11CA, 0x11CB, 0x01CC, 0x020A, 0x120B, 0x220C, 0x020D, 0x024B, 0x224C, 0x224D, 0x024E, 0x028C, 0x228D,
+    0x228E, 0x228F, 0x02CD, 0x22CE, 0x12CF, 0x230E, 0x230F, 0x0310, 0x234E, 0x234F, 0x1350, 0x038F, 0x2390, 0x13D0, 0x23D1,
+};
+static const uint8_t ROD_COLOUR[3] = { 9, 44, 47 };
+
+static const uint16_t *vram_rect(int x, int y, int w, int h) {
+#ifdef __3DS__
+    return gpu_vram_rect(x, y, w, h) + y * 1024 + x;
+#else
+    return gpu_vram() + y * 1024 + x;
+#endif
+}
+
+static void fishing_rod(int picture, int x, int y) {
+    static uint16_t dots[24 * 56];
+    int k = picture == 0 ? 0 : picture - 1;
+    if (picture == 1 || k < 0 || k > 7) return;
+    int w = ROD_SIZE[k][0], h = ROD_SIZE[k][1];
+    if (x < 0 || x + w > 1024 || y < 0 || y + h > 512) return;
+    const uint16_t *d = &ROD_DOT[ROD_FIRST[k]], *end = &ROD_DOT[ROD_FIRST[k + 1]];
+    int fx = d[0] & 63, fy = d[0] >> 6 & 63, is = vram_rect(x + fx / 2, y + fy, 1, 1)[0] >> (fx & 1) * 8 & 255;
+    if (is == ROD_COLOUR[d[0] >> 12]) return;               /* ours already */
+    const uint16_t *from = vram_rect(x, y, w, h);
+    for (int j = 0; j < h; j++) memcpy(dots + j * w, from + j * 1024, (size_t)w * 2);
+    for (; d < end; d++) {
+        uint16_t *two = &dots[(d[0] >> 6 & 63) * w + (d[0] & 63) / 2];
+        int high = (d[0] & 1) * 8;
+        *two = (uint16_t)((*two & ~(255 << high)) | ROD_COLOUR[d[0] >> 12] << high);
+    }
+    send_dots(x, y, w, h, dots);
+}
+
+/* the float, in the air and in the water (4 bits a dot, 8 wide): red and yellow, the game's
+ * put back after */
+static const uint16_t FLOAT_AT[4][4] = { { 832, 124, 16, 1 }, { 859, 18, 2, 10 }, { 832, 123, 16, 1 }, { 859, 28, 2, 12 } };
+#define RGB5(c) ((uint16_t)(0x8000 | ((c) >> 19 & 31) | ((c) >> 11 & 31) << 5 | ((c) >> 3 & 31) << 10))
+static const uint16_t FLOAT_PAL[16] = { 0, RGB5(0x401008), RGB5(0x780c08), RGB5(0xa01a14), RGB5(0xd83028), RGB5(0xff6660), RGB5(0xffb0a8), RGB5(0xb89038),
+    RGB5(0xe8b840), RGB5(0xffd868), RGB5(0xfff89f), RGB5(0xfffde0) };
+static const char *const FLOAT_ROWS[2][12] = {
+    { "00033000", "00354300", "03565420", "03565320", "13454321", "11233211", "08aba980", "089aa970", "00899800", "00077000" },
+    { "00043000", "00043000", "00043000", "00454300", "04665430", "24665432", "23554332", "11233211", "71111177", "08aaa880", "00999800", "00077000" } };
+static void fishing_float(int rod) {
+    static uint16_t game[4][32], ours[4][32];
+    static int on, ticks;
+    if (!rod && !on) return;
+    if (rod && on && ticks++ & 15) return;
+    for (int i = 0; i < 4; i++) {
+        const uint16_t *r = FLOAT_AT[i];
+        uint16_t now[32];
+        int w = r[2], h = r[3], n = w * h;
+        const uint16_t *from = vram_rect(r[0], r[1], w, h);
+        for (int j = 0; j < h; j++) memcpy(now + j * w, from + j * 1024, (size_t)w * 2);
+        bool is = !memcmp(now, ours[i], (size_t)n * 2);
+        if (!rod) { if (is) send_dots(r[0], r[1], w, h, game[i]); continue; }
+        if (is && on) continue;
+        memcpy(game[i], now, sizeof now);
+        if (h == 1) memcpy(ours[i], FLOAT_PAL, 32);
+        else for (int j = 0; j < n; j++) {
+            const char *s = FLOAT_ROWS[i / 2][j / 2] + (j & 1) * 4;
+            ours[i][j] = 0;
+            for (int k = 0; k < 4; k++) ours[i][j] |= (uint16_t)((s[k] <= '9' ? s[k] - '0' : s[k] - 'a' + 10) << k * 4);
+        }
+        send_dots(r[0], r[1], w, h, ours[i]);
+    }
+    on = rod;
+}
+
 void outfit_player_built(CPU *c) {
     int outfit = p2_drawing() ? 0 : (int16_t)MEM_R16(WORN);
     if (!outfit_valid(outfit)) outfit = 0;
-    int tool = tool_shown(c);
+    int tool = tool_shown(c), filling = MEM_R16(PLAYER + 60) == FILLING;
+    int curse = (tool || filling) && !p2_drawing() ? curse_glow() : CURSE_NONE;
     uint32_t places = MEM_R32(c->r[29] + 28);
     if (places < 0x80000000u || places >= 0x80200000u) return;
+    uint16_t rods[3];
+    int rod = !p2_drawing() && MEM_R32(PLAYER + 632) == FISHING_FILE ? curse_rod_colours(rods) : 0;
+    if (!p2_drawing()) fishing_float(g_cfg.bigmine && MEM_R32(PLAYER + 632) == FISHING_FILE);
+    if (rod) {
+        uint32_t him = body_part();
+        if (him) fishing_rod(MEM_R16(him), (int16_t)MEM_R16(places + 4), (int16_t)MEM_R16(places + 6));
+        curse = CURSE_NONE;
+    }
+    if (curse) thin_parts(places, curse, filling);
+    if (filling) curse = CURSE_NONE;        /* (no tool in the body's) */
+    uint32_t part = curse ? body_part() : 0;
+    int palette = part ? MEM_R16(part + 2) : 0, picture = 0, w = 0, h = 0;
+    if (rod) curse = 8 + rod;
     int x = (int16_t)MEM_R16(places), y = (int16_t)MEM_R16(places + 2);
     if (x < 0 || x + PAL_LEN > 1024 || y < 0 || y >= 512) return;
+    uint16_t spare[PAL_LEN];
+    const uint16_t *dots = part ? curse_cel(0, MEM_R16(part), curse, spare, &w, &h) : NULL;      /* painted by the player */
+    if (dots) {
+        picture = MEM_R16(part);
+        send_dots((int16_t)MEM_R16(places + 4), (int16_t)MEM_R16(places + 6), w, h, dots);
+    } else if (palette == 176) cap_dot(MEM_R16(part), (int16_t)MEM_R16(places + 4), (int16_t)MEM_R16(places + 6));
 #ifdef __3DS__
     const uint16_t *row = gpu_vram_rect(x, y, PAL_LEN, 1) + y * 1024 + x;     /* (waits only for what writes there) */
 #else
@@ -109,9 +319,9 @@ void outfit_player_built(CPU *c) {
     int slot = -1;
     for (int i = 0; i < 4; i++) if (done[i].y == y && done[i].x == x) { slot = i; break; }
     if (slot >= 0 && !memcmp(row, done[slot].ours, sizeof done[slot].ours)) {
-        if (done[slot].outfit == outfit && (!outfit || done[slot].tool == tool)) return;    /* ours already */
+        if (done[slot].outfit == outfit && done[slot].curse == curse && done[slot].palette == palette && done[slot].picture == picture && (!outfit || done[slot].tool == tool)) return;    /* ours already */
     } else {
-        if (!outfit) return;                                /* the game's, and the overalls */
+        if (!outfit && !curse) return;                      /* the game's, and the overalls */
         if (slot < 0) {
             static int next;
             slot = next++ & 3;
@@ -122,11 +332,20 @@ void outfit_player_built(CPU *c) {
     }
     uint16_t *pal = done[slot].ours;
     memcpy(pal, done[slot].game, sizeof done[slot].ours);
-    if (outfit) {
+    if (outfit || curse) {
         uint8_t keep[PAL_LEN] = { 0 };
         if (tool) tool_colours(pal, keep);
-        for (int i = 0; i < PAL_LEN; i++) if (!keep[i]) pal[i] = recolour(pal[i], MATRIX[outfit]);
+        for (int i = 0; i < PAL_LEN; i++) {
+            if (!keep[i]) { if (outfit) pal[i] = recolour(pal[i], MATRIX[outfit]); }
+            int shade = curse && !rod ? tool_colour(palette, i) : 0;
+            if (shade) pal[i] = (uint16_t)curse_shade(done[slot].game[i], curse, shade - 1);
+        }
     }
+    if (rod) for (int i = 0; i < 3; i++) pal[ROD_COLOUR[i]] = rods[i] | 0x8000;
+    done[slot].curse = curse;
+    if (dots) curse_cel(0, picture, curse, pal, &w, &h);
+    done[slot].palette = palette;
+    done[slot].picture = picture;
     done[slot].outfit = outfit;
     done[slot].tool = tool;
     send_row(x, y, pal);

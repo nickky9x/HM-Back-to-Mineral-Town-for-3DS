@@ -489,6 +489,8 @@ SITE_HOOKS[0x80011C84] = 'savestate_point(c);'
 # (8001C0D4) has drawn the area's objects; in the delay slot of its last call (jal 80037848), s3 = the
 # TMD, s0 = past the objects' points.
 SITE_HOOKS[0x8001C194] = 'edge_fill(c);'
+# The title's last line (runtime/newitems.c): "Back To Mineral Town", as its logo goes to the video memory
+ENTRY_HOOKS[0x8003CBA8] = 'title_logo(c);'
 # Waits that only an event can end, on the 3DS counted at once up to the last turn before that event:
 # the pad's byte loops for the SIO status (runtime/sio.c) ...
 SITE_HOOKS[0x8004732C] = 'SIO_SKIP(c, R[3] + 4u, 0x1u);'
@@ -575,8 +577,8 @@ MODULE_SITE_HOOKS = {
                 # villager's spot: s0 the villager, s1 the player) or at 800C9048 (800C8FA8, the
                 # villager in front: s0 the player, s1 the villager; hooked just after, 800C9050):
                 # Anna sells outfits (runtime/outfit.c)
-                0x800C88F0: 'outfit_talk_start(R[16], R[17]);',
-                0x800C9050: 'outfit_talk_start(R[17], R[16]);',
+                0x800C88F0: 'outfit_talk_start(R[16], R[17]); curse_talk_start(R[16], R[17]); forge_talk_start(R[16], R[17]);',
+                0x800C9050: 'outfit_talk_start(R[17], R[16]); curse_talk_start(R[17], R[16]); forge_talk_start(R[17], R[16]);',
                 # walking through crops: the player's walk's collision mask (800CB114, after the
                 # branches that join at 800CB1CC) and the field's answer for a crop (runtime/fixes.c)
                 0x800CB1CC: 'R[10] = crop_walk_mask(c, R[10], R[18], R[16], R[29]);',
@@ -668,8 +670,8 @@ MODULE_SITE_HOOKS = {
 MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] = 2; return; }',
                                    # the bigger greenhouse's rows in the card's file (runtime/greenhouse.c)
                                    # ... and the building picked at the carpenter's (runtime/buildorder.c)
-                                   0x80134C48: 'gh_card_save(); build_card_save(); fridge_card_save();',
-                                   0x80135380: 'gh_card_load(); build_card_load(); fridge_card_load();'},
+                                   0x80134C48: 'gh_card_save(); build_card_save(); fridge_card_save(); mine_card_save(); pasture_card_save();',
+                                   0x80135380: 'gh_card_load(); build_card_load(); fridge_card_load(); mine_card_load(); pasture_card_load();'},
                       'GF_TITLE': {0x800B944C: 'g_menu_tile = 320; g_title_draws++;', 0x800B9324: 'g_menu_tile = -1; g_title_draws++;',
                                    0x800BA130: 'if (g_names_below) return;'},
                       # the player's drawing routine (a0 = its position): a second farmer is drawn
@@ -678,7 +680,7 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                       # the faint (tiredness 100) is the whole game's, not the second farmer's
                       # the farm's frame (tick, drawing, HUD) is run once more first for the
                       # second farmer's window (runtime/p2view.c)
-                      'GF_FARM': {0x800CA24C: 'p2_draw(c);', 0x800DB5CC: 'p2_tick(c);', 0x800C162C: 'cheats_tick(); p2_tick_begin();',
+                      'GF_FARM': {0x800CA24C: 'p2_draw(c);', 0x800DB5CC: 'p2_tick(c);', 0x800C162C: 'cheats_tick(); new_items_tick(); mine_tick(); products_tick(); curse_tick(); p2_tick_begin();',
                                   0x800C14A0: 'machine_farm_frame(c); p2view_frame(c);',
                                   0x800DE3A0: 'if (p2_faint_skipped()) return;',
                                   # farmer 2 in the second machine stays on the farm (runtime/p2.c)
@@ -691,9 +693,9 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   # wider for the player's look (runtime/fixes.c)
                                   0x800BDCE8: 'if (door_reach(c)) return;',
                                   # trading between the farmers in the storage menus (runtime/p2.c)
-                                  0x800F7D34: 'if (p2_trade_move(c)) return; if (bag_stack_move(c)) return; if (ship_bin_move(c)) return;',
+                                  0x800F7D34: 'if (curse_menu_move(c)) { R[2] = 0; return; } if (p2_trade_move(c)) return; if (bag_stack_move(c)) return; if (ship_bin_move(c)) return;',
                                   # piles in the rucksack: its window's moves (Triangle) (runtime/fixes.c)
-                                  0x800FB120: 'if (bag_stack_window(c)) return;',
+                                  0x800FB120: 'if (curse_window_move(c)) { R[2] = 1; return; } if (bag_stack_window(c)) return;',
                                   0x800D57A4: 'if (p2_trade_kind(c)) return; if (ship_bin_kind(c)) return;',
                                   # what bumps into the player (animals) bumps into the second farmer too
                                   0x800BE4A8: 'if (p2_bump(c)) return;',
@@ -740,16 +742,70 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 # Gifts worth no friendship not taken (giftback, runtime/giftback.c): a talk script has asked how much
 # its villager likes the item in hand (800E8C14, stored by 800E8CE4), and a Harvest Sprite the same
 # (8010DE68, v1 at 8010DF10: s0 one was given today, s1 the sprite, s4 the item)
-MODULE_SITE_HOOKS['GF_FARM'].update({0x800E8CE4: 'gift_liked();', 0x8010DF10: 'R[3] = gift_sprite(R[3], R[16] != 0, R[17], (int16_t)R[20]);'})
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800E8CE4: 'gift_liked();', 0x8010DF10: 'R[3] = gift_sprite(new_item_sprite_likes(R[3], R[17], (int16_t)R[20]), R[16] != 0, R[17], (int16_t)R[20]);'})
 # Easier fishing (easyfish, runtime/fixes.c): 80120358 stores the moment to reel in a bite (801203D4)
 # and loads the countdown to the next roll (801203E0, v0); a bite (its state stored at 801201B8); the
 # catch (80120414) looks at an item of its table (80120544) and returns it (801205E8, v0)
 MODULE_SITE_HOOKS['GF_FARM'].update({0x801203D4: 'fish_window(c);', 0x801203E0: 'R[2] = fish_wait(R[2]);',
                                      0x801201B8: 'fish_bite(c);', 0x80120544: 'fish_item(c);',
-                                     0x801205E8: 'R[2] = fish_caught(R[2]);'})
+                                     0x801205E8: 'R[2] = curse_catch(fish_caught(R[2]));'})
 # The whole mine floor digs (minedig, runtime/fixes.c): a dig (80113310) with t0 = x and a1 = y
 # (801133CC), and its roll for the way down (v0 at 8011353C)
-MODULE_SITE_HOOKS['GF_FARM'].update({0x801133CC: 'mine_dig_spot(c);', 0x8011353C: 'R[2] = mine_ladder_roll(R[2]);'})
+MODULE_SITE_HOOKS['GF_FARM'].update({0x801133CC: 'if (!mine_dig_at(c)) mine_dig_spot(c);', 0x8011353C: 'R[2] = mine_on() ? mine_ladder_here(R[2]) : mine_ladder_roll(R[2]);'})
+# The cursed tools (bigmine, runtime/curse.c): a square of the mine about to give its item (801135DC),
+# a swing's stamina just read (800C66A0, s0), the most a tool charges to (800C6D0C, v0), R1 (800C8D9C); the menus' moves are with the entry hooks above
+MODULE_SITE_HOOKS['GF_FARM'].update({0x801135DC: 'if (!mine_on()) curse_dig(c);', 0x800C66A0: 'R[16] = curse_cost(R[16]);',
+                                     0x800C6D0C: 'R[2] = curse_charge(R[2]);',
+                                     # the can: filled to (v1), what is left (v1) of its water (a0) as it pours
+                                     0x800C58A0: 'R[3] = curse_filled(R[3]);', 0x800C4D44: 'R[3] = curse_pours(R[4], R[3]);',
+                                     # ... the pose it charges in (800C7340, a0 the tool) and the level the
+                                     # stones and boulders ask for (800C555C, 800C55AC)
+                                     0x800C7340: 'R[4] = curse_pose(R[4]);',
+                                     # levels 6 and 7 are charged past the fifth; its tiredness; its blow
+                                     0x800C6D7C: 'curse_charging(c); R[3] = curse_giving_up(R[3]);',
+                                     0x800C66B0: 'R[5] = curse_tires(R[5]);', 0x800C54E0: 'curse_smash(c);',
+                                     # the axe's (800C523C) the same way; what a blow adds up to for both
+                                     0x800C5300: 'curse_smash(c);', 0x800C537C: 'R[2] = curse_charge(R[2]);',
+                                     0x800C53CC: 'R[6] = curse_charge(R[6]);',
+                                     0x800C5364: 'R[2] = curse_power(R[2]);', 0x800C53C0: 'R[3] = curse_power(R[3]);',
+                                     0x800C5544: 'R[2] = curse_power(R[2]);', 0x800C55A0: 'R[3] = curse_power(R[3]);',
+                                     # the rod: how it bites, what it costs and tires, its roll and nothing caught
+                                     0x80120184: 'R[3] = curse_rod(R[3]);', 0x8012004C: 'R[4] = curse_rod_cost(R[4]);',
+                                     0x80120054: 'R[5] = curse_tires(R[5]);', 0x80120508: 'R[2] = curse_roll(c, R[2]);',
+                                     0x8012081C: 'R[2] = curse_catch(R[2]);', 0x801204E4: 'R[2] = curse_catch(R[2]);',
+                                     0x800C555C: 'R[2] = curse_charge(R[2]);', 0x800C55AC: 'R[6] = curse_charge(R[6]);'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C8D9C] = 'if (curse_switch()) return;'
+# Items the game never had (runtime/newitems.c): their pictures' place on the disc as it is made, the menus'
+# pieces of 80 pictures, their texts' place, and the dish that is one of them
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800D6B44: 'R[5] = item_picture_at(R[5]);', 0x800F6AA0: 'R[5] = item_picture_at(R[5]);',
+                                     0x800F7210: 'R[5] = item_picture_at(R[5]);', 0x800F7250: 'R[5] = item_picture_at(R[5]);',
+                                     0x800F7864: 'R[2] = item_pieces(R[2], R[3]);'})
+# The mines of 255 floors (bigmine, runtime/mine.c)
+MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
+                                      0x80113310: 'if (mine_no_dig()) { R[2] = 0; return; }', 0x80113A20: 'if (mine_dig_item(c)) return;',
+                                      0x800C541C: 'if (mine_hammer(c)) return;', 0x800CBF70: 'mine_thrown(R[5]);'})
+MODULE_SITE_HOOKS['GF_FARM'].update({0x801138FC: 'mine_down();', 0x80113118: 'mine_built();', 0x80113650: 'R[2] = mine_item_known(R[2], MEM_R16(R[29] + 40u));',
+                                     0x800C6604: 'R[19] = mine_hammer_gave(R[19]);', 0x800E417C: 'R[2] = forge_script(R[2], R[16]);'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F71DC] = 'R[4] = item_piece(R[4]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7230] = 'R[4] = item_piece(R[4]);'
+# The animals' P and X products (bestgoods, runtime/products.c): the milk, the wool and the egg chosen, what the
+# machines make of them, an egg laid; elsewhere the game is told of the golden one
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800DF908: 'R[16] = product_grade(c, R[17], R[16]);', 0x800E14B0: 'R[17] = product_grade(c, R[16], R[17]);',
+                                     0x800E2354: 'R[17] = product_grade(c, R[16], R[17]);', 0x800F4490: 'R[5] = product_egg_id(R[5]);',
+                                     0x800F5C74: 'R[4] = product_egg_draw(R[4]);', 0x800F5CD4: 'product_egg_drawn();',
+                                     0x800C6024: 'product_made(R[29] + 48u, R[16]);', 0x800C6084: 'product_made(R[29] + 56u, R[16]);',
+                                     0x800C60F8: 'product_made(R[29] + 64u, R[16]);', 0x800C8B18: 'R[3] = product_like(R[3]);'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F43CC] = 'product_egg_laid(c, R[4]);'
+for a in (0x800D7504, 0x800D753C, 0x800D756C, 0x800F5EE0, 0x800F6118, 0x800F6218, 0x800F62D8, 0x800F64F8, 0x800F6578, 0x800F3C9C,
+          0x80111258, 0x80111400, 0x801115A8, 0x80111750, 0x8011184C, 0x80111944):
+    MODULE_ENTRY_HOOKS['GF_FARM'][a] = MODULE_ENTRY_HOOKS['GF_FARM'].get(a, '') + ' R[4] = product_like(R[4]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x80100A34] = 'if (new_dish_name(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x80102BCC] = 'if (new_item_cooked(c)) return;'
+ENTRY_HOOKS[0x80014CBC] = 'R[5] = item_text_at(R[4], R[5]);'
+# a carried thing's picture is loaded
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D6A94] = 'curse_pictures_loaded();'
+# sickle, hoe and can: a tick of the job
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C5098] = 'if (curse_squares(c)) { R[2] = 0; return; }'
 # Birthdays on the calendar (birthdays, runtime/friends.c): the hearts after the calendar's cursor
 # is drawn (800FA4F4 called from 800FA1B0), the names when its day's events are shown (8002261C
 # called from 800FA4C0) and once that text is loaded (80022A94, below)
@@ -772,10 +828,10 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x801105C8] = 'sprite_pick_from(c);'  # a sprite p
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80110658] = 'if (sprite_pick_bed(c)) return;'  # ... the nearest
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_face_bed(c);'  # a sprite waters the bed ahead ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'sprite_face_bed(c);'  # ... or harvests it: facing it
-SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
+SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); curse_text_loaded(); forge_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
 ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c); names_hold(c);'
 SITE_HOOKS[0x80022D44] = 'names_held();'
-SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]);'   # a menu's answer, just stored at gp+836
+SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]); forge_menu_answered(R[4]);'   # a menu's answer, just stored at gp+836
 # The carpenter's building order (buildorder, runtime/buildorder.c; site hooks run after their
 # instruction): the offer's next state stored (801182EC), the building paid for (801185E4) and the
 # night it is done (8011205C: v1 = s0 - 58); its menu's text and answer with the sprites' above
@@ -890,7 +946,8 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x801176BC] = 'if (fridge_phone_buy(c)) return;'
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800F3C3C: 'ship_bin_shipped(c);',
                                      0x800F3E94: 'ship_bin_basket(c);',
                                      0x800C8314: 'if (ship_bin_open(c)) R[2] = 1;'})
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3EF0] = 'ship_bin_basket_in();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3EF0] = 'if (basket_ship(c)) return; ship_bin_basket_in();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3E44] = 'if (basket_throw_in(c)) return;'
 # How many of a pile (pileamount, runtime/fixes.c): the storage menu's buttons (entry of 800F7AA0),
 # the places' numbers (entry of 800F7094) and the number of the place a part goes to (entry of
 # 800F87AC, after the places, the cursor and the pages)

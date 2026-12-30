@@ -68,7 +68,7 @@ opt_randomnames_about = SELECT sugere um nome na hora de batizar
 
 # Jogo
 opt_bagstack = Empilhar na mochila
-opt_bagstack_about = 99 por lugar. Guarde tudo antes de desligar
+opt_bagstack_about = 9 por lugar. Guarde tudo antes de desligar
 opt_pileamount = Escolher a quantidade
 opt_pileamount_about = Com a opção de cima: quantos mover
 opt_shipopen = Abrir a caixa de venda
@@ -196,6 +196,16 @@ x_put_away = Guarde o item da mão para usar o X
 x_choose = Escolha na bolsa a ferramenta do X
 x_no_tool = X ficou sem ferramenta
 x_tap_tool = Toque na ferramenta que vai para o X
+curse_about = Amaldiçoado, nível 6: fale com Carter
+blessed_about = Abençoado, nível 6
+mythic_about = Mítico, nível 7
+curse_found = Uma maldição! Está em uma ferramenta sua
+curse_stuck = A ferramenta grudou nas suas mãos!
+curse_now_none = Teste: como antes
+curse_now_cursed = Teste: amaldiçoada, nível 6
+curse_now_blessed = Teste: abençoada, nível 6
+curse_now_mythic = Teste: mítica, nível 7
+curse_refused = Amaldiçoada! Só o Carter pode ajudar
 cant_swap_now = Agora não dá para trocar
 swap_failed = Não deu para trocar agora
 cant_store_now = Não dá para guardar este item agora
