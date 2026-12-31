@@ -71,7 +71,8 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 
 - **Stackable rucksack:** up to 9 of a kind in each slot.
 - **A basket that is a box:** 8 slots of 9. Throw things in, press X to open it, carry it to the shipping bin.
-- **The horse goes along:** ride to town, the beach and the mountains. At a door you get off and he waits; ZL calls him.
+- **The horse goes along:** ride to town, the beach and the mountains. At a door you get off and he waits; ZL calls him,
+  and with more hearts he hears it more surely and comes faster.
   He has two baskets, 8 slots of 9 each: X beside him opens them. Get off by a shipping bin and it is all shipped.
 - **Two tools at once,** on Y and X.
 - **Everything on the bottom screen:** tools and rucksack, town map with everyone's face, animals and what they need,

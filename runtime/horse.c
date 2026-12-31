@@ -72,7 +72,11 @@ uint32_t horse_way(uint32_t to) { return free_now() && open_air((int16_t)to) ? 0
 #define EDGES 0x800BDB88u
 #define STEP 14
 #define ASIDE 700
-#define RUN 28
+#define RUN 24                           /* as on the farm (8010C0C0); with all its hearts RUN_MOST */
+#define RUN_MOST 34
+#define HEARTS (HORSE + 22u)             /* 0-255 */
+#define RANDOM 0x80012A34u
+#define WALKS_AT 0x8010C0CCu             /* its walk to a goal comes back here */
 #define BY_HIM 420                       /* near enough */
 #define HELD_UP 45
 enum { STANDS, GETS_OFF, STEPS_ASIDE, COMES };
@@ -81,6 +85,11 @@ static const int8_t DX[4] = { 0, -1, 0, 1 }, DZ[4] = { -1, 0, 1, 0 };     /* the
 static int32_t at_x(void) { return (int32_t)MEM_R32(HORSE + 56); }
 static int32_t at_z(void) { return (int32_t)MEM_R32(HORSE + 64); }
 static int32_t size(int32_t v) { return v < 0 ? -v : v; }
+
+static int hearts(void) { int h = (int16_t)MEM_R16(HEARTS); return h < 0 ? 0 : h > 255 ? 255 : h; }
+static int pace(void) { return RUN + (RUN_MOST - RUN) * hearts() / 255; }
+/* its going on the farm (800D12B8: a0 who, a1 how fast): by its hearts too */
+void horse_speed(CPU *c) { if (free_now() && c->r[4] == HORSE && c->r[31] == WALKS_AT && c->r[5] == RUN) c->r[5] = (uint32_t)pace(); }
 
 /* so far that way from where it stands: how far it gets (put: and goes there) */
 static int32_t go(CPU *c, int d, int32_t far, int put) {
@@ -129,9 +138,10 @@ static void move(CPU *c) {
     if (size(dx) + size(dz) < BY_HIM + 80) { stop(); return; }
     int wx = dx < 0 ? 1 : 3, wz = dz < 0 ? 0 : 2, first = size(dx) >= size(dz) ? wx : wz, other = first == wx ? wz : wx;
     int32_t over = first == wx ? size(dz) : size(dx);
+    int32_t run = pace();
     way = first;
-    if (go(c, first, RUN, 1) >= RUN / 2) { held = 0; return; }
-    if (over >= RUN && (way = other, go(c, other, RUN, 1) >= RUN / 2)) { held = 0; return; }
+    if (go(c, first, run, 1) >= run / 2) { held = 0; return; }
+    if (over >= run && (way = other, go(c, other, run, 1) >= run / 2)) { held = 0; return; }
     if (++held < HELD_UP) return;
     int side = ((MEM_R16(WAY) & 3) + 2) & 3;                  /* behind him, as he looks */
     for (uint32_t k = 0; k < 12; k += 4) MEM_W32(HORSE + 56 + k, MEM_R32(PLAYER + 256 + k));
@@ -140,11 +150,12 @@ static void move(CPU *c) {
     stop();
 }
 
-/* he whistles for it (800D2764 with a0 = 2): off the farm it always hears, and comes this way. 1: done here */
+/* he whistles for it (800D2764 with a0 = 2): off the farm it comes this way. Whether it hears is
+ * the game's own draw (8010B994): one time in two with no heart, always from 100 of 255. 1: done here */
 int horse_whistled(uint32_t what) {
     int kind = MEM_R16(AREA_KIND);
     if (what != 2 || !free_now() || kind == FARM || kind == STABLE || !open_air((int)MEM_R32(AREA))) return 0;
-    if (!riding() && MEM_R16(HORSE + PLACE) == kind) { doing = COMES; held = 0; }
+    if (!riding() && MEM_R16(HORSE + PLACE) == kind && (int)between_call(&g_cpu, RANDOM, 200, 0) < hearts() + 100) { doing = COMES; held = 0; }
     return 1;
 }
 

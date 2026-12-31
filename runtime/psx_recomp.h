@@ -331,6 +331,7 @@ uint32_t horse_way(uint32_t to);
 uint32_t horse_door(CPU *c, uint32_t faces);
 int horse_waits(CPU *c);
 int horse_whistled(uint32_t what);
+void horse_speed(CPU *c);
 void horse_look(void);
 #define HORSE_BOX 0x8001D180u                    /* horsebox.c: 16 places of 6 bytes, then its mark (the game's instructions, which nothing reads) */
 #define HORSE_PLACES 16u

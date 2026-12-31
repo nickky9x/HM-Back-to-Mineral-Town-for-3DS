@@ -860,7 +860,7 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 # brushing and the old age (runtime/animals.c): the nights (800DEB00, 800E06E0, 800E21E4), their caller (800CECB0) and
 # the morning's question (800CFAD0). Walking through the crops slower (slowcrops, runtime/fixes.c)
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'if (horse_whistled(R[4])) return; bell_rung(c);'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800D12B8] = 'bell_speed(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D12B8] = 'bell_speed(c); horse_speed(c);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CECB0] = 'animals_night(); horse_night();'
 MODULE_SITE_HOOKS['GF_FARM'].update({
     0x800DF460: 'R[3] = bell_no_rest(c, R[3]);', 0x800E1030: 'R[3] = bell_no_rest(c, R[3]);', 0x800E2B7C: 'R[3] = bell_no_rest(c, R[3]);',
