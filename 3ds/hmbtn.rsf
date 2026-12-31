@@ -117,6 +117,11 @@ AccessControlInfo:
   ServiceAccessControl:
    - APT:U
    - ac:u
+   - am:net              # these five: updater.c
+   - am:u
+   - http:C
+   - soc:U
+   - ssl:C
    - cfg:u
    - dsp::DSP
    - fs:USER

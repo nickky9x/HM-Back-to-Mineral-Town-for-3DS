@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include "port.h"
 #include "ui.h"
+#include "updater.h"
 #include "c3d_renderer.h"
 #include "psx_recomp.h"
 #include "text_pt.h"
@@ -562,6 +563,8 @@ static void tap_patch(int i) {
     else set_patch(p);
 }
 
+#define UP_CAN (up.state == UP_ANSWER || up.state == UP_FAILED)
+static int system_sel;                              /* the system page: 0 all off, 1 update */
 /* debugmode asks for the old code: a wrong key begins again, Start or a B at the beginning leaves */
 static const u32 code_keys[] = { KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A };
 static void code_key(u32 k) {
@@ -656,6 +659,7 @@ static int place_near(int x, int y) {
 
 static void tap(int x, int y) {                     /* let go without having dragged */
     if (code_at) { if (in(x, y, 92, 150, 136, 40)) { code_at = 0; changed++; } return; }
+    if (up.state) { if (in(x, y, 20, 150, 135, 40)) up_close(); else if (in(x, y, 165, 150, 135, 40) && UP_CAN) up_receive(); return; }
     if (asking) {
         if (!backup && in(x, y, 20, 150, 135, 40)) { asking = NULL; changed++; }
         else if (!backup && in(x, y, 165, 150, 135, 40)) { backup = 1; changed++; }
@@ -691,7 +695,7 @@ static void tap(int x, int y) {                     /* let go without having dra
     }
     else if (page == CROPS && (in(x, y, 104, H_HEAD + 3, 86, 20) || in(x, y, 6, H_HEAD + 21, 182, 102))) open_fmap();
     else if (page == SETTINGS && y < Y_SETS) set_group(x / 64);
-    else if (page == SETTINGS && group == SYSTEM) { if (in(x, y, 8, 166, 304, 36)) all_off(); }
+    else if (page == SETTINGS && group == SYSTEM) { if (in(x, y, 8, 166, 150, 36)) all_off(); else if (in(x, y, 162, 166, 150, 36)) up_open(); }
     else if (page == SETTINGS && group == STATES) {
         int i = (y - Y_SETS - 4) / 37;
         if (i >= 0 && i < SLOTS && in(x, y, 166, Y_SETS + 4 + i * 37 + 4, 68, 28)) state_tap(i, false);
@@ -711,7 +715,7 @@ static void touch(bool held, int x, int y) {
         y0 = y;
         moved = false;
         scroll0 = lists[l].scroll;
-        if (asking || code_at) {}
+        if (asking || code_at || up.state) {}
         else if (at_title && (y >= Y_TABS || y < H_HEAD || page != SETTINGS)) {
             if (y >= Y_TABS && x >= X_GEAR) open_page(page == SETTINGS ? BAG : SETTINGS);
             moved = true;
@@ -737,7 +741,7 @@ static void touch(bool held, int x, int y) {
                 else { for_x = !for_x; if (for_x) say(T(x_tap_tool)); else changed++; }
             }
         }
-    } else if (held && lists[l].n && !asking && !code_at && y0 >= lists[l].top && y0 < lists[l].top + lists[l].h) {     /* drag the list */
+    } else if (held && lists[l].n && !asking && !code_at && !up.state && y0 >= lists[l].top && y0 < lists[l].top + lists[l].h) {     /* drag the list */
         if (abs(y - y0) > 8) moved = true;
         if (moved) scroll_to(l, scroll0 + y0 - y);
     } else if (!held && was && !moved) tap(lx, ly);
@@ -751,7 +755,7 @@ static void stick_scroll(void) {
     circlePosition s;
     hidCstickRead(&s);
     int p = list_now(), d = -s.dy;                  /* down: further down the list */
-    if (asking || code_at || !lists[p].n || !lists[p].row || abs(d) < 24) { pushed = 0; return; }
+    if (asking || code_at || up.state || !lists[p].n || !lists[p].row || abs(d) < 24) { pushed = 0; return; }
     pushed += d;
     for (; pushed >= 1200; pushed -= 1200) scroll_to(p, lists[p].scroll + lists[p].row);
     for (; pushed <= -1200; pushed += 1200) scroll_to(p, lists[p].scroll - lists[p].row);
@@ -795,6 +799,7 @@ static void step_bag(int dx, int dy) {
 }
 
 static void pressed(u32 k) {                        /* only while paused */
+    if (up.state) { if (k & (KEY_B | KEY_START)) up_close(); else if (k & KEY_A && UP_CAN) up_receive(); return; }
     if (code_at) { code_key(hidKeysDown() | (k & ~hidKeysDownRepeat())); return; }      /* (a key held down is one) */
     if (asking) {
         if (backup) return;
@@ -858,7 +863,8 @@ static void pressed(u32 k) {                        /* only while paused */
             return;
         }
         if (dy && !(page == SETTINGS && group == SYSTEM)) step_list(dy);
-        if (page == SETTINGS && k & KEY_A) { if (group == SYSTEM) all_off(); else tap_patch(lists[SETTINGS].sel); }
+        if (dy && page == SETTINGS && group == SYSTEM) { system_sel = !system_sel; changed++; }      /* (left and right are the tabs) */
+        if (page == SETTINGS && k & KEY_A) { if (group == SYSTEM) { if (system_sel) up_open(); else all_off(); } else tap_patch(lists[SETTINGS].sel); }
     }
 }
 
@@ -872,7 +878,7 @@ static void pause_game(int at) {
 }
 
 static void resume(void) {
-    if (backup) return;
+    if (backup || (up.state && !up_close())) return;
     plan.want[TOOL] = now.hand[TOOL].id;
     plan.want[ITEM] = now.hand[ITEM].id;
     plan.until = clock_now + 200;
@@ -2450,9 +2456,11 @@ static void page_settings(void) {
     } else {
         lists[SETTINGS].n = 0;
         for (int i = 0; i < 6; i++) art_text(12, Y_SETS + 8 + i * 16, 1, LEFT, i ? SOFT : INK, 296, meter[i]);
-        draw_window(8, 166, 304, 36);
-        art_text(160, 178, 1, CENTER, INK, 0, T(all_off));
-        cursor(6, 164, 308, 40);
+        draw_window(8, 166, 150, 36);
+        art_text(83, 178, 1, CENTER, INK, 144, T(all_off));
+        draw_window(162, 166, 150, 36);
+        art_text(237, 178, 1, CENTER, INK, 144, T(up_button));
+        cursor(system_sel ? 160 : 6, 164, 154, 40);
     }
     art_ground(0, H_HEAD, 320, Y_SETS - H_HEAD);    /* over a row scrolled half out */
     for (int g = 0; g < GROUPS; g++) {
@@ -2498,6 +2506,51 @@ static void page_code(int n) {
     }
     draw_window(92, 150, 136, 40);
     art_text(160, 165, 1, CENTER, INK, 130, T(back));
+}
+
+/* the new version (updater.c) */
+static void page_update(void) {
+    int s = up.state;
+    char t[80];
+    draw_window(10, 36, 300, 164);
+    art_text(160, 44, 2, CENTER, INK, 290, T(up_title));
+    if (s == UP_CHECKING || s == UP_ANSWER) {
+        snprintf(t, sizeof t, T(up_have), MOD_VERSION);
+        art_text(160, 72, 1, CENTER, SOFT, 284, t);
+        if (s == UP_CHECKING) art_text(160, 98, 1, CENTER, INK, 284, T(up_asking));
+        else if (up.newer < 0) { art_text(160, 98, 1, CENTER, INK, 284, T(up_no_answer)); art_text(160, 114, 1, CENTER, SOFT, 284, T(up_anyway)); }
+        else if (!up.newer) art_text(160, 98, 1, CENTER, GREEN, 284, T(up_newest));
+        else {
+            snprintf(t, sizeof t, T(up_new), up.version);
+            art_text(160, 86, 1, CENTER, GREEN, 284, t);
+            for (int i = 0; i < 4; i++) art_text(20, 101 + i * 12, 1, LEFT, SOFT, 280, up.notes[i]);
+        }
+    } else if (s == UP_WAITING) {
+        art_text(160, 70, 1, CENTER, SOFT, 284, T(up_wait_1));
+        art_text(160, 84, 1, CENTER, SOFT, 284, T(up_wait_2));
+        art_text(160, 102, 2, CENTER, GREEN, 0, up.code);
+        snprintf(t, sizeof t, T(up_address), up.address);
+        art_text(160, 130, 1, CENTER, SOFT, 284, t);
+    } else if (s == UP_RECEIVING || s == UP_INSTALLING) {
+        art_text(160, 84, 1, CENTER, INK, 284, s == UP_RECEIVING ? T(up_receiving) : T(up_installing));
+        draw_well(30, 104, 260, 18, RGB(226, 200, 158));
+        draw_rect(33, 107, 254 * (s == UP_RECEIVING ? up.percent : 100) / 100, 12, GREEN);
+        art_text(160, 130, 1, CENTER, SOFT, 284, T(up_leave_on));
+    } else if (s == UP_DONE) {
+        art_text(160, 80, 1, CENTER, GREEN, 284, T(up_done_1));
+        art_text(160, 100, 1, CENTER, INK, 284, T(up_done_2));
+        art_text(160, 114, 1, CENTER, INK, 284, T(up_done_3));
+    } else {
+        static const char *const why[] = { "", T(up_e_wifi), T(up_e_memory), T(up_e_lost), T(up_e_sha), T(up_e_write), T(up_e_install), T(up_e_code) };
+        art_text(160, 84, 1, CENTER, INK, 284, T(up_failed));
+        art_text(160, 104, 1, CENTER, SOFT, 284, why[up.error]);
+    }
+    if (s == UP_RECEIVING || s == UP_INSTALLING) return;
+    draw_window(20, 150, 135, 40);
+    art_text(87, 165, 1, CENTER, INK, 130, paused ? T(b_back) : T(back));
+    if (!UP_CAN) return;
+    draw_window(165, 150, 135, 40);
+    art_text(232, 165, 1, CENTER, GREEN, 130, paused ? T(up_a_receive) : T(up_receive));
 }
 
 /* before a game is loaded: one picture, no pages, and the patches behind the gear */
@@ -2580,6 +2633,7 @@ static void paint(void) {
     if (c.in_game) tabs(); else title_bar();
     if (question) page_question(question);
     else if (code_at) page_code(code_at - 1);
+    else if (up.state) page_update();
     if (note[0]) {
         if (p == BAG && c.in_game) draw_window(2, Y_TEXT, 316, Y_TABS - Y_TEXT);     /* in place of the description */
         else draw_window(8, Y_TABS - 30, 304, 30);

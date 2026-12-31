@@ -7,7 +7,8 @@
 #include "ui_text.h"                               /* the bottom screen's text: 3ds/lang/<language>.txt */
 
 #define T(key) TX_##key                             /* a text of the bottom screen, as a string literal */
-#define PORT_VERSION "1.0 (port 8.17)"         /* Back to Mineral Town's, and the port's it is made on */
+#include "version.h"
+#define PORT_VERSION MOD_VERSION " (port 8.17)"         /* Back to Mineral Town's, and the port's it is made on */
 
 #define DATA_DIR "sdmc:/3ds/hmbtn/"
 

@@ -129,6 +129,20 @@ More in [the port's own README](docs/README-port.md). The Builder itself: `pytho
 
 </details>
 
+## Updates
+
+From 1.1 on, without taking the SD card out:
+
+1. In the game: the gear > **System** > **Update**. It says if there is a newer version, and what is in it.
+2. Press **Get it**: the console shows a code of 4 digits and waits.
+3. On the computer, open the Builder (it updates itself first), choose **Send it to the console over Wi-Fi**, press **Build** and
+   type the code.
+4. Save, close the game and open it again.
+
+Both must be on the same Wi-Fi. The console listens only while that page is open.
+
+The game can't download itself ready-made: it has the original's code in it, so everyone builds it from their own disc.
+
 ## How it is made
 
 The game's MIPS code is translated to C by static recompilation and hooked where the mod changes it. The mod is mostly in

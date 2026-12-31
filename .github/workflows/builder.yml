@@ -21,6 +21,9 @@ jobs:
     container: devkitpro/devkitarm:latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: One version
+        run: |
+          v=$(tr -d '\r\n' < builder/VERSION); grep -q "MOD_VERSION \"$v\"" 3ds/version.h; [ "$(head -1 builder/latest.txt | tr -d '\r')" = "$v" ]
       - name: Compile
         run: |
           mkdir -p generated

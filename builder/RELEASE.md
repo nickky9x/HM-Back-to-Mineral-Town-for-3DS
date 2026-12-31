@@ -1,12 +1,11 @@
-The first release: the *Friends of Mineral Town* experience in *Harvest Moon: Back to Nature*, on the New Nintendo 3DS.
+**Updates from the game's own Options.** The gear > **System** > **Update** asks GitHub for the newest version. The Builder then builds it from your disc and sends it to the console over Wi-Fi: no SD card out, no FBI. It works for the `.cia` and the `.3dsx`.
 
-- **FoMT Mine System:** 255-floor mines, cursed, blessed and Mythic tools, jewels, gems, Teleport Stone, Black Grass, Elli Leaves
-- **FoMT Animal Products:** P and X eggs, milk, wool, mayonnaise, cheese and yarn, X dishes, new pictures
-- **Stackable Inventory:** 9 per slot in the rucksack, and a basket of 8 slots of 9
-- Each one is an option you can turn off
+- The Builder updates itself, and remembers your disc and where the game goes
+- Black Grass can be shipped, for 10 G. Before, the bin made it vanish
+- The HOME Menu banner says *Back to Mineral Town*
 
-**To play:** install [devkitPro](https://github.com/devkitPro/installer/releases/latest) with *3DS Development*, download the Builder below, choose your own disc image (USA, SLUS-01115) and press **Build**. [Details and pictures](https://github.com/nickky9x/HM-Back-to-Mineral-Town-for-3DS#readme).
+**From 1.0:** this time the old way once more. Download the Builder below, build, and copy the game to the card (or install the new `hmbtn.cia` with FBI over the old one). From then on, use Update. Your saves stay.
 
-Keep a copy of your saves before the first time. The Builder has nothing of the game in it; please don't share what it builds.
+You need your own disc image (USA, SLUS-01115) and [devkitPro](https://github.com/devkitPro/installer/releases/latest) with *3DS Development*. [Details](https://github.com/nickky9x/HM-Back-to-Mineral-Town-for-3DS#readme).
 
 SHA-256 of the Builder:
