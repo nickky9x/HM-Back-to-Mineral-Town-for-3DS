@@ -326,6 +326,8 @@ uint32_t bell_heard(CPU *c, uint32_t roll);      /* bell.c: the bell herds the a
 void bell_sent(CPU *c);
 uint32_t bell_keep_going(CPU *c, uint32_t near);
 void bell_through(CPU *c);
+void bell_tick(void);
+int bell_leading(void);
 void bell_rung(CPU *c);                          /* ... animalcare: the ones that hear come to the player, by path.c */
 void bell_speed(CPU *c);
 uint32_t bell_no_rest(CPU *c, uint32_t draw);

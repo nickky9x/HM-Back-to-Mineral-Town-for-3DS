@@ -18,9 +18,11 @@
  * land on the others: in the barn on the spot it left from, else (or taken) on the first free
  * spot of a grid away from the door. One that comes no nearer for BELL_TIMEOUT frames stays.
  *
- * With animalcare (this mod's) the ones that hear come by the shortest way round what stands there (path.c), the
+ * With animalcare (this mod's) all of them hear it and go by the shortest way round what stands there (path.c), the
  * faster the more they like the player (6 a frame is the game's walk, 18 its run), and do not stop to graze; the
- * chickens hear it too (the game sends the bell to the cows and sheep alone: its table has nothing for a chicken). */
+ * chickens hear it too (the game sends the bell to the cows and sheep alone: its table has nothing for a chicken), for
+ * the coop's door. Rung on the farm with none outside, they all come out. L with the bell in the hand calls to the
+ * player instead those who are where he is. */
 #include "psx.h"
 #include "psx_recomp.h"
 #include <stdint.h>
@@ -54,6 +56,20 @@
 #define CLOSE 700
 #define CLOSE_WAIT 90
 #define BELL_AT 0x80071B00u      /* where the player stands, what the cows take for their goal */
+#define TOOL_HAND 0x80071A84u
+#define BELL 29
+#define COOP_KIND 4
+#define COOP_OUT_X (-5597)       /* before the coop's door on the farm (it opens at -5952, -7056) */
+#define COOP_OUT_Z (-6978)
+#define COOP_IN_X 1619           /* where one comes in */
+#define COOP_IN_Z (-1255)
+#define OUT_EVERY 25
+#define A_SHEEP 0x10000u
+#define AWAY 0x400u              /* with somebody else, or at a festival */
+#define DEAD 0x100u
+#define COW_ASKED 0x800DF010u    /* these two give a cow, a sheep an event: 11 the bell's */
+#define SHEEP_ASKED 0x800E0C24u
+#define BELL_EVENT 11u
 #define SLOWEST 9u
 #define FASTEST 20u
 
@@ -64,12 +80,16 @@ static int32_t best_left[WALKERS_N];
 static int had_spot[ANIMAL_COUNT];          /* where each left the barn from */
 static int32_t spot_x[ANIMAL_COUNT], spot_z[ANIMAL_COUNT];
 
+static uint32_t stuck;                      /* did not get to the door: not counted as outside (call_out) */
+
 static int index_of(uint32_t a) {
     if (a - HENS < HEN_SIZE * HEN_COUNT) return (a - HENS) % HEN_SIZE ? -1 : (int)(ANIMAL_COUNT + (a - HENS) / HEN_SIZE);
     uint32_t o = a - ANIMALS;
     if (o >= ANIMAL_SIZE * ANIMAL_COUNT || o % ANIMAL_SIZE) return -1;
     return (int)(o / ANIMAL_SIZE);
 }
+
+static uint32_t record(int i) { return i < (int)ANIMAL_COUNT ? ANIMALS + (uint32_t)i * ANIMAL_SIZE : HENS + ((uint32_t)i - ANIMAL_COUNT) * HEN_SIZE; }
 
 /* the barn's door out of this area (its entry in the table, 0 if none) */
 static uint32_t door_from(int kind) {
@@ -80,7 +100,12 @@ static uint32_t door_from(int kind) {
 
 /* in front of the way out of this area: where the way in lands one (the barn's walls stand by
  * the door's box, so the box's middle is not reached straight) */
-static int front_of_door(int32_t *x, int32_t *z) {
+static int front_of_door(int hen, int32_t *x, int32_t *z) {
+    if (hen) {
+        *x = MEM_R16(AREA_KIND) == FARM_KIND ? COOP_OUT_X : COOP_IN_X;
+        *z = MEM_R16(AREA_KIND) == FARM_KIND ? COOP_OUT_Z : COOP_IN_Z;
+        return 1;
+    }
     uint32_t out = door_from((int16_t)MEM_R16(AREA_KIND));
     if (!out) return 0;
     uint32_t in = door_from((int16_t)MEM_R16(out + 18));
@@ -91,20 +116,76 @@ static int front_of_door(int32_t *x, int32_t *z) {
 }
 
 static void bell_called(int i, uint32_t a);
+static void sent(uint32_t a);
+static int pass(int i, int kind);
 
+static uint32_t coming_out;                 /* one bit each: put outside one after the other */
+static int calling;                         /* the ring asks them to the player, not through the doors */
 static int herding(uint32_t a) {
-    if (!g_cfg.bellherd || g_view2_run || index_of(a) >= (int)ANIMAL_COUNT) return 0;
-    int kind = (int16_t)MEM_R16(AREA_KIND);
-    if (kind != FARM_KIND && kind != BARN_KIND) return 0;
-    if ((int16_t)MEM_R16(a + 48) != kind || MEM_R16(a + 178)) return 0;
-    return door_from(kind) != 0;
+    if (g_view2_run || calling || !(g_cfg.bellherd || g_cfg.animalcare)) return 0;
+    int kind = (int16_t)MEM_R16(AREA_KIND), hen = index_of(a) >= (int)ANIMAL_COUNT;
+    if ((int16_t)MEM_R16(a + 48) != kind) return 0;
+    if (hen) return g_cfg.animalcare && (kind == FARM_KIND || kind == COOP_KIND);
+    return (kind == FARM_KIND || kind == BARN_KIND) && !MEM_R16(a + 178) && door_from(kind) != 0;
 }
 
 /* v0 at 800E169C / 800DFAC4 (s0 the animal, v1 its +22): the roll; under v1 = heard */
 uint32_t bell_heard(CPU *c, uint32_t roll) {
     uint32_t a = c->r[16];
-    if (index_of(a) < 0 || !herding(a)) return roll;
+    if (coming_out && !g_view2_run) return 0x7FFFu;             /* the others come out: who stands outside stays */
+    if (index_of(a) < 0 || !(herding(a) || (g_cfg.animalcare && !g_view2_run))) return roll;
     return c->r[3] - 1;
+}
+
+/* put through a door at once: the chickens (the game has no door for them), and who comes out while the player is on
+ * the farm; to the first free spot of the ground before that door. 0: no room */
+static int spot_free(int self, int kind, int32_t x, int32_t z);
+static int pass(int i, int kind) {
+    static const struct { int32_t x, z, dx, dz; int across, rows; } GROUND[3] = {
+        { 1240, 2600, 330, -330, 5, 4 }, { COOP_OUT_X, COOP_OUT_Z, 330, 330, 3, 4 }, { 1240, -1255, -330, -330, 5, 2 } };   /* the barn's door, the coop's, inside it */
+    int hen = i >= (int)ANIMAL_COUNT, g = !hen ? 0 : kind == FARM_KIND ? 1 : 2;
+    uint32_t a = record(i);
+    led[i] = 0;
+    for (int n = 0; n < GROUND[g].across * GROUND[g].rows; n++) {
+        int32_t x = GROUND[g].x + n % GROUND[g].across * GROUND[g].dx, z = GROUND[g].z + n / GROUND[g].across * GROUND[g].dz;
+        if (!spot_free(i, kind, x, z)) continue;
+        stuck &= ~(1u << i);
+        MEM_W16(a + 48, (uint16_t)kind);
+        MEM_W32(a + 56, (uint32_t)x);
+        MEM_W32(a + 64, (uint32_t)z);
+        MEM_W32(a + 52, MEM_R32(a + 52) & ~(WALKING_TO | MAY_PASS));
+        MEM_W16(a + 44, 300);                       /* what it does next, now */
+        return 1;
+    }
+    return 0;
+}
+
+/* rung on the farm with none of them outside: they come out, one after the other */
+static int may_go(int i) {
+    uint32_t a = record(i);
+    int kind = (int16_t)MEM_R16(a + 48), hen = i >= (int)ANIMAL_COUNT;
+    if (!MEM_R16(a) || (MEM_R32(a + 52) & (CARRIED | AWAY | DEAD))) return -1;
+    if (hen && MEM_R16(a) != HEN) return -1;
+    if (!hen && MEM_R16(a + 178)) return -1;
+    return kind;
+}
+static void call_out(void) {
+    coming_out = 0;
+    for (int i = 0; i < WALKERS_N; i++) if (may_go(i) == FARM_KIND && !(stuck >> i & 1)) return;
+    for (int i = 0; i < WALKERS_N; i++) if (may_go(i) == (i < (int)ANIMAL_COUNT ? BARN_KIND : COOP_KIND)) coming_out |= 1u << i;
+}
+void bell_tick(void) {
+    static uint64_t last;
+    if (!coming_out || g_view2_run) return;
+    if (MEM_R16(AREA_KIND) != FARM_KIND) { coming_out = 0; return; }
+    if (frame_count() < last + OUT_EVERY && frame_count() >= last) return;
+    last = frame_count();
+    for (int i = 0; i < WALKERS_N; i++) {
+        if (!(coming_out >> i & 1)) continue;
+        coming_out &= ~(1u << i);
+        if (may_go(i) >= 0) pass(i, FARM_KIND);
+        return;
+    }
 }
 
 /* one that heard comes to where the player rang it */
@@ -116,17 +197,25 @@ static void bell_called(int i, uint32_t a) {
     path_to(a, (int32_t)MEM_R32(a + 88), (int32_t)MEM_R32(a + 96));
 }
 
-/* the bell rings (800D2764 with a0 = 0): the grown chickens where the player is, by the roll of the cows */
+/* 800D2764: a0 0 the bell rings, 1 the whistle for the dog (L), 2 the horse's (ZL). With animalcare the bell sends them
+ * in or out, the chickens too, and L with the bell in the hand calls all who are where the player is */
 void bell_rung(CPU *c) {
-    if (c->r[4] != 0 || !g_cfg.animalcare || g_view2_run) return;
-    for (uint32_t i = 0; i < HEN_COUNT; i++) {
-        uint32_t a = HENS + i * HEN_SIZE;
-        if (MEM_R16(a) != HEN || MEM_R16(a + 48) != MEM_R16(AREA_KIND) || (MEM_R32(a + 52) & CARRIED)) continue;
-        if ((int32_t)between_call(c, RANDOM, 200, 0) >= (int16_t)MEM_R16(a + HEARTS)) continue;
+    uint32_t what = c->r[4], here = MEM_R16(AREA_KIND);
+    if (!g_cfg.animalcare || g_view2_run || what > 1) return;
+    calling = what == 1;
+    if (calling && MEM_R16(TOOL_HAND) != BELL) return;
+    if (!calling && here == FARM_KIND) { call_out(); if (coming_out) return; }
+    if (calling) for (uint32_t i = 0; i < ANIMAL_COUNT; i++) {       /* (the bell itself asks these after this) */
+        uint32_t a = record((int)i);
+        if (MEM_R16(a) && MEM_R16(a + 48) == here) between_call(c, MEM_R32(a + 52) & A_SHEEP ? SHEEP_ASKED : COW_ASKED, a, BELL_EVENT);
+    }
+    for (uint32_t i = ANIMAL_COUNT; i < (uint32_t)WALKERS_N; i++) {
+        uint32_t a = record((int)i);
+        if (MEM_R16(a) != HEN || MEM_R16(a + 48) != here || (MEM_R32(a + 52) & CARRIED)) continue;
         for (uint32_t k = 0; k < 16; k += 4) MEM_W32(a + 88 + k, MEM_R32(BELL_AT + k));
         MEM_W32(a + 52, MEM_R32(a + 52) | WALKING_TO);
         between_call(c, HEN_ACTION, a, WALK);
-        bell_called((int)(ANIMAL_COUNT + i), a);
+        sent(a);
     }
 }
 
@@ -136,13 +225,21 @@ static int coming(uint32_t a) {
     return (MEM_R32(a + 52) & WALKING_TO) != 0;
 }
 
-/* a walk (800D12B8: a0 who, a1 how fast) */
+/* a walk (800D12B8: a0 who, a1 how fast, a2 what stops it: 0x1 the player, who often stands in the very doorway) */
 void bell_speed(CPU *c) {
     uint32_t a = c->r[4];
     if (!coming(a)) return;
     int32_t hearts = (int16_t)MEM_R16(a + HEARTS);
     uint32_t v = SLOWEST + (FASTEST - SLOWEST) * (uint32_t)(hearts < 0 ? 0 : hearts > 255 ? 255 : hearts) / 255u;
     if (v > c->r[5]) c->r[5] = v;
+    if (led[index_of(a)] != CALLED) c->r[6] &= ~1u;
+}
+
+/* some are on their way through a door: they and the player do not stop or push each other (fixes.c, crop_walk_mask) */
+int bell_leading(void) {
+    if (!g_cfg.animalcare || g_view2_run) return 0;
+    for (int i = 0; i < WALKERS_N; i++) if (led[i] && led[i] != CALLED && coming(record(i))) return 1;
+    return 0;
 }
 
 /* what it does next, drawn from 9 while it walks to a goal (800DF460 the cows', 800E1030 the sheep's, 800E2B7C the
@@ -150,13 +247,12 @@ void bell_speed(CPU *c) {
 uint32_t bell_no_rest(CPU *c, uint32_t draw) { return coming(c->r[16]) ? 5u : draw; }
 
 /* the goal just taken (800E16E4 / 800DFB0C, s0 the animal): the door instead */
-void bell_sent(CPU *c) {
-    uint32_t a = c->r[16];
+static void sent(uint32_t a) {
     int i = index_of(a);
     int32_t x, z;
     if (i < 0) return;
     if (!herding(a)) { bell_called(i, a); return; }
-    if (!front_of_door(&x, &z)) return;
+    if (!front_of_door(i >= (int)ANIMAL_COUNT, &x, &z)) return;
     if (g_cfg.animalcare) path_to(a, x, z);
     MEM_W32(a + 88, (uint32_t)x);
     MEM_W32(a + 96, (uint32_t)z);
@@ -164,7 +260,7 @@ void bell_sent(CPU *c) {
     led[i] = TO_FRONT;
     led_since[i] = frame_count();
     best_left[i] = INT32_MAX;
-    if ((int16_t)MEM_R16(a + 48) == BARN_KIND) {
+    if (i < (int)ANIMAL_COUNT && (int16_t)MEM_R16(a + 48) == BARN_KIND) {
         had_spot[i] = 1;
         spot_x[i] = (int32_t)MEM_R32(a + 56);
         spot_z[i] = (int32_t)MEM_R32(a + 64);
@@ -183,6 +279,7 @@ uint32_t bell_keep_going(CPU *c, uint32_t near) {
     if (left < best_left[i] - PROGRESS) { best_left[i] = left; led_since[i] = frame_count(); }
     if (led[i] == CALLED && left < CLOSE && frame_count() > led_since[i] + CLOSE_WAIT) led_since[i] = 0;   /* near him, and others there */
     if (frame_count() > led_since[i] + BELL_TIMEOUT) {       /* held up: stays where it is */
+        if (led[i] != CALLED) stuck |= 1u << i;
         led[i] = 0;
         MEM_W32(a + 52, MEM_R32(a + 52) & ~(WALKING_TO | MAY_PASS));
         return near;
@@ -192,9 +289,10 @@ uint32_t bell_keep_going(CPU *c, uint32_t near) {
      * it again before the step, and so does this (the step asks the doors after it) */
     MEM_W32(a + 52, MEM_R32(a + 52) | MAY_PASS);
     int32_t x, z;
-    if (led[i] == TO_FRONT && front_of_door(&x, &z)) {
+    if (led[i] == TO_FRONT && front_of_door(i >= (int)ANIMAL_COUNT, &x, &z)) {
         int32_t dx = (int32_t)MEM_R32(a + 56) - x, dz = (int32_t)MEM_R32(a + 64) - z;
         if (dx > -FRONT_NEAR && dx < FRONT_NEAR && dz > -FRONT_NEAR && dz < FRONT_NEAR) {
+            if (i >= (int)ANIMAL_COUNT) { pass(i, MEM_R16(AREA_KIND) == FARM_KIND ? COOP_KIND : FARM_KIND); return near; }
             uint32_t d = door_from((int16_t)MEM_R16(AREA_KIND));         /* then straight through */
             MEM_W32(a + 96, (uint32_t)(((int32_t)MEM_R32(d + 4) + (int32_t)MEM_R32(d + 12)) / 2));
             led[i] = THROUGH;
@@ -212,11 +310,13 @@ int bell_walker(uint32_t rec) {
     return i;
 }
 
+void bell_sent(CPU *c) { sent(c->r[16]); }
+
 /* no other animal in that area stands within SPOT_NEAR of x, z */
 static int spot_free(int self, int kind, int32_t x, int32_t z) {
-    for (uint32_t j = 0; j < ANIMAL_COUNT; j++) {
-        uint32_t b = ANIMALS + j * ANIMAL_SIZE;
-        if ((int)j == self || (int16_t)MEM_R16(b + 48) != kind) continue;
+    for (int j = 0; j < WALKERS_N; j++) {
+        uint32_t b = record(j);
+        if (!MEM_R16(b) || j == self || (int16_t)MEM_R16(b + 48) != kind) continue;
         int32_t dx = (int32_t)MEM_R32(b + 56) - x, dz = (int32_t)MEM_R32(b + 64) - z;
         if (dx > -SPOT_NEAR && dx < SPOT_NEAR && dz > -SPOT_NEAR && dz < SPOT_NEAR) return 0;
     }
@@ -229,6 +329,7 @@ void bell_through(CPU *c) {
     int i = index_of(a);
     if (i < 0 || !led[i] || g_view2_run) return;
     led[i] = 0;
+    stuck &= ~(1u << i);
     int kind = (int16_t)MEM_R16(a + 48);
     if (kind == BARN_KIND && had_spot[i] && spot_free(i, kind, spot_x[i], spot_z[i])) {
         MEM_W32(a + 56, (uint32_t)spot_x[i]);

@@ -565,7 +565,7 @@ MODULE_SITE_HOOKS = {
     # open the whole game's things (runtime/p2.c)
     # the summary page's farm score (800FB908): v0 is the sum just before it is stored at
     # 800FBDF0; the Power Berries and the Mystic Berry are added (runtime/fixes.c)
-    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); p2_tick_end();',
+    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); bell_tick(); p2_tick_end();',
                 0x800FBDEC: 'R[2] = farm_score_berries(R[2]);',
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)

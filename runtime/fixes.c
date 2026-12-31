@@ -174,6 +174,7 @@ uint32_t egg_reach(uint32_t half, uint32_t item) {
 uint32_t crop_walk_mask(CPU *c, uint32_t mask, uint32_t why, uint32_t player, uint32_t sp) {
     x_looking = why == 24;
     if (why == 56 || why == 0) mask = run_through_mask(mask, player);
+    if (bell_leading()) mask &= ~(0x2u | 0x4u | 0x8u);          /* the herd, the chickens */
     if (!g_cfg.cropwalk) return mask;
     if (why == 56 || why == 0) return mask | CROP_WALK;
     if (why == 24) { crop_face_point(c, sp, player); return mask | CROP_FACE; }

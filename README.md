@@ -89,7 +89,7 @@ effect the next time the game starts, the others at once.
 | **Stackable Inventory** | Rucksack 9 per slot, basket 8 slots of 9 | As the original. Unstack the rucksack and empty the basket first: it won't turn off before, so nothing is lost |
 | **FoMT Mine System** | 255 floors, cursed/blessed/Mythic tools, jewels, gems, Teleport Stone, Black Grass, Elli Leaves | The original mines. Your special tools work as plain ones, gems and stone rest. All of it stays in your save |
 | **FoMT Animal Products** | P and X grades, X dishes, new pictures | Animals give up to golden. What you have stays |
-| **FoMT Animal Care** | Brushing gives hearts. Animals that hear the bell come the shortest way, faster with more hearts, chickens too | As on the disc |
+| **FoMT Animal Care** | Brushing gives hearts. The bell (Y) sends the animals where you are in or out by the shortest way, chickens too, faster with more hearts; rung on the farm with none outside, all come out. L with the bell in hand calls them to you | As on the disc |
 | **FoMT Old Age** (off at first) | Chickens can die of old age from 3 years, cows and sheep from 5 | They stay as they are |
 | **Slow in Crops** | Slower through crops (60%) and weeds (75%), with walking through crops on | Full speed |
 

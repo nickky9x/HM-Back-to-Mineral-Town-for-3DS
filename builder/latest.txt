@@ -1,4 +1,4 @@
 1.2
-Brushing gives hearts; the bell calls every animal, chickens too
+Brushing gives hearts. Bell: Y sends the animals in or out, chickens too; L calls them to you
 Animals can die of old age (off in Options)
 Slower walking through crops and weeds
