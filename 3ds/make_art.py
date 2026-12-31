@@ -4,7 +4,7 @@ are never in the repository): the cow's head of the game's balloons, and the tit
 
 usage: python make_art.py EXTRACT_DIR OUT_DIR      -> icon.png (48 x 48), banner.png (256 x 128), banner.wav
 """
-import os, struct, sys, zlib
+import os, re, struct, sys, zlib
 
 COMMON_PACK = 0x263DC           # in A_FILE.BIN, as in ui_art.c
 COW = (882, 17, 6, 24)          # where it goes in VRAM: x, y, halfwords, rows
@@ -103,13 +103,39 @@ def find_cow(b):
     sys.exit("make_art: the cow's picture is not where it should be")
 
 
+def our_title(raw):
+    """the logo's last line, "Back to Nature", becomes the mod's, as in the game (title_logo in runtime/newitems.c, with the
+    same runs and the same check that a row is the one expected)"""
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'runtime', 'title_logo.h'), encoding='utf-8') as f:
+        text = f.read()
+    first = int(re.search(r'#define TITLE_ROW (\d+)', text).group(1))
+    table = lambda name: [int(v.rstrip('u'), 0) for v in
+                          re.search(name + r'\[\] = \{(.*?)\}', text, re.S).group(1).replace('\n', ' ').split(',') if v.strip()]
+    runs, sums, px, i = table('TITLE_RUNS'), table('TITLE_SUMS'), bytearray(raw), 0
+    good = set()
+    for k, want in enumerate(sums):
+        s = 0
+        for v in raw[(first + k) * 256:(first + k + 1) * 256]:
+            s = (s * 31 + v) & 0xFFFFFFFF
+        if s == want:
+            good.add(first + k)
+    while runs[i] != 255:
+        row, x, n = runs[i:i + 3]
+        if row in good:
+            px[row * 256 + x:row * 256 + x + n] = bytes(runs[i + 3:i + 3 + n])
+        i += 3 + n
+    if len(good) != len(sums):
+        print('make_art: %d of %d rows of the logo are not as expected and stay' % (len(sums) - len(good), len(sums)))
+    return bytes(px)
+
+
 def find_logo(b):
     palette = None
     for it in unpack(b, TITLE_PACK):
         if it[3] == 1 and it[2] >= 16:
             palette = it[4][:512].ljust(512, b'\0')
         elif it[:4] == LOGO:
-            return crop(picture(it, palette))
+            return crop(picture(it[:4] + (our_title(it[4]),), palette))
     sys.exit("make_art: the title's logo is not where it should be")
 
 
