@@ -81,8 +81,8 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 
 ![The Game options: Stackable Inventory, FoMT Mine System, FoMT Animal Products](docs/images/options.png)
 
-The gear on the bottom screen, tab **Game**. All three are on to begin with; a change takes effect the next time the game
-starts.
+The gear on the bottom screen, tab **Game**. All but Old Age are on to begin with. The first three take
+effect the next time the game starts, the others at once.
 
 | Option | On | Off |
 |---|---|---|
