@@ -39,7 +39,7 @@ typedef struct {
 static const New news[NEW_ITEMS] = {
     [ITEM_ELLI_LEAVES]    = { 156, 156, 0, 100, -50, { { 232, 176, 192 }, { 248, 208, 220 }, { 255, 240, 244 } }, "Elli Leaves",
         "A herb blend from Elli.\nIt restores a lot of stamina\nand takes your fatigue away." },
-    [ITEM_BLACK_GRASS]    = { 93, 93, 0, 5, -5, { { 16, 16, 24 }, { 56, 56, 72 }, { 128, 128, 152 } }, "Black Grass",
+    [ITEM_BLACK_GRASS]    = { 93, 93, 10, 5, -5, { { 16, 16, 24 }, { 56, 56, 72 }, { 128, 128, 152 } }, "Black Grass",
         "It grows deep in the mines.\nEating it recovers a little\nof your power." },
     [ITEM_MYTHIC_STONE]   = { 98, 62, 20000, 0, 0, { { 16, 8, 32 }, { 72, 32, 112 }, { 176, 120, 232 } }, "Mythic Stone",
         "A stone of legend.\nSaibara can forge a blessed\ntool into a Mythic one\nwith it." },
