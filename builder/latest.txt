@@ -1,4 +1,3 @@
-1.2
-Brushing gives hearts. Bell: Y sends the animals in or out, chickens too; L calls them to you
-Animals can die of old age (off in Options)
-Slower walking through crops and weeds
+1.3
+Ride the horse to town and the mountains; he waits at the doors, ZL calls him
+The horse has two baskets (X beside him); get off by the shipping bin and all is shipped

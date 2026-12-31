@@ -565,7 +565,7 @@ MODULE_SITE_HOOKS = {
     # open the whole game's things (runtime/p2.c)
     # the summary page's farm score (800FB908): v0 is the sum just before it is stored at
     # 800FBDF0; the Power Berries and the Mystic Berry are added (runtime/fixes.c)
-    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); bell_tick(); p2_tick_end();',
+    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); bell_tick(); horse_tick(c); p2_tick_end();',
                 0x800FBDEC: 'R[2] = farm_score_berries(R[2]);',
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)
@@ -670,8 +670,8 @@ MODULE_SITE_HOOKS = {
 MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] = 2; return; }',
                                    # the bigger greenhouse's rows in the card's file (runtime/greenhouse.c)
                                    # ... and the building picked at the carpenter's (runtime/buildorder.c)
-                                   0x80134C48: 'gh_card_save(); build_card_save(); fridge_card_save(); mine_card_save(); pasture_card_save();',
-                                   0x80135380: 'gh_card_load(); build_card_load(); fridge_card_load(); mine_card_load(); pasture_card_load();'},
+                                   0x80134C48: 'gh_card_save(); build_card_save(); fridge_card_save(); mine_card_save(); pasture_card_save(); horse_card_save();',
+                                   0x80135380: 'gh_card_load(); build_card_load(); fridge_card_load(); mine_card_load(); pasture_card_load(); horse_card_load();'},
                       'GF_TITLE': {0x800B944C: 'g_menu_tile = 320; g_title_draws++;', 0x800B9324: 'g_menu_tile = -1; g_title_draws++;',
                                    0x800BA130: 'if (g_names_below) return;'},
                       # the player's drawing routine (a0 = its position): a second farmer is drawn
@@ -859,9 +859,9 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 # speed (800D12B8), what an animal does next (after the draw), the farm's frame (path_tick, with the bin's below). The
 # brushing and the old age (runtime/animals.c): the nights (800DEB00, 800E06E0, 800E21E4), their caller (800CECB0) and
 # the morning's question (800CFAD0). Walking through the crops slower (slowcrops, runtime/fixes.c)
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'bell_rung(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'if (horse_whistled(R[4])) return; bell_rung(c);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D12B8] = 'bell_speed(c);'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800CECB0] = 'animals_night();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800CECB0] = 'animals_night(); horse_night();'
 MODULE_SITE_HOOKS['GF_FARM'].update({
     0x800DF460: 'R[3] = bell_no_rest(c, R[3]);', 0x800E1030: 'R[3] = bell_no_rest(c, R[3]);', 0x800E2B7C: 'R[3] = bell_no_rest(c, R[3]);',
     0x800DEC2C: 'animal_brushed(R[16]);', 0x800E0848: 'animal_brushed(R[16]);',
@@ -869,6 +869,14 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
     0x800E0998: 'R[3] = animal_age(c, R[16], R[3], 0);', 0x800E09E8: 'R[2] = animal_age(c, R[16], R[2], 1);',
     0x800E2518: 'R[3] = animal_age(c, R[16], R[3], 1);', 0x800CFAE0: 'R[3] = animal_of_age(R[3]);',
     0x800CABD8: 'crop_walk_slow(c);'})
+# Riding off the farm (horsefree, runtime/horse.c): the horse's pictures in another area (8010B67C, 800BD238), the ways out
+MODULE_SITE_HOOKS['GF_FARM'].update({
+    0x8010B6B4: 'R[4] = horse_kind(R[4]);', 0x8010B728: 'R[3] = horse_kind(R[3]); horse_fresh();', 0x800BD264: 'R[3] = horse_kind(R[3]);',
+    0x800BD2F4: 'R[3] = horse_kind(R[3]);', 0x800CDA9C: 'R[2] = horse_way(R[2]);', 0x800CDD48: 'R[4] = horse_door(c, R[4]);'})
+MODULE_SITE_HOOKS['GF_FARM'][0x800C8C44] = 'if (R[2]) R[2] = !horse_box_press(c, R[2]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3BCC] = 'if (horse_box_throw(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B0E8] = 'horse_look();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B8DC] = 'if (horse_waits(c)) { R[2] = 0; return; }'
 # The jukebox (F7, runtime/jukebox.c; a site hook runs after its instruction): the farm's music
 # just picked by 800BCB5C (v0, back at 800BC888 in 800BC868)
 MODULE_SITE_HOOKS['GF_FARM'][0x800BC88C] = 'R[2] = jukebox_song(R[2]);'

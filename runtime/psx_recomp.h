@@ -326,6 +326,26 @@ uint32_t bell_heard(CPU *c, uint32_t roll);      /* bell.c: the bell herds the a
 void bell_sent(CPU *c);
 uint32_t bell_keep_going(CPU *c, uint32_t near);
 void bell_through(CPU *c);
+uint32_t horse_kind(uint32_t kind);              /* horse.c: riding off the farm */
+uint32_t horse_way(uint32_t to);
+uint32_t horse_door(CPU *c, uint32_t faces);
+int horse_waits(CPU *c);
+int horse_whistled(uint32_t what);
+void horse_look(void);
+#define HORSE_BOX 0x8001D180u                    /* horsebox.c: 16 places of 6 bytes, then its mark (the game's instructions, which nothing reads) */
+#define HORSE_PLACES 16u
+void horse_fresh(void);
+void horse_box_tick(void);
+void horse_box_ours(void);
+void horse_box_at_bin(CPU *c);
+void horse_card_save(void);
+void horse_card_load(void);
+int horse_by(void);                              /* he stands by it, off its back (horse.c) */
+int horse_box_press(CPU *c, uint32_t pressed);   /* shipbin.c: the baskets' menu, a thing thrown to it, the bin */
+int horse_box_throw(CPU *c);
+void horse_box_ship(CPU *c);
+void horse_tick(CPU *c);
+void horse_night(void);
 void bell_tick(void);
 int bell_leading(void);
 void bell_rung(CPU *c);                          /* ... animalcare: the ones that hear come to the player, by path.c */
@@ -448,6 +468,7 @@ void pasture_card_load(void);
 /* the basket as a box of 8 places (shipbin.c) */
 int  basket_box(void);
 int  basket_carried(void);
+int  basket_places(void);
 int  basket_menu(void);                    /* its menu is up */
 void basket_ask(void);
 int  basket_throw_in(CPU *c);

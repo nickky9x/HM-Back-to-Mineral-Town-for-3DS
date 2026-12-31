@@ -38,6 +38,7 @@ void tastes_state_made(void);       /* 3ds/tastes.c: a list of its own after the
 int tastes_state_write(FILE *f);
 void tastes_state_read(FILE *f);
 void tastes_state_loaded(void);
+void horse_state_loaded(void);    /* horsebox.c */
 #endif
 #include <time.h>
 #include <sys/stat.h>
@@ -414,6 +415,7 @@ void savestate_point(CPU *c) {
 #ifdef __3DS__
         tastes_state_loaded();
 #endif
+        horse_state_loaded();
         done(SS_LOADED);
         LOGI("save state: slot %d loaded (frame %llu)", status_slot + 1, (unsigned long long)frame_count());
         return;
