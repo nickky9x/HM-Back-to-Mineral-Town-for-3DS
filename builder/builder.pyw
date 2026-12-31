@@ -311,7 +311,6 @@ class Builder:
         self.news_text.pack(side='left', fill='x', expand=True)
         self.news_go = ttk.Button(self.news, text='Update the Builder', command=self.update_builder)
         self.news_go.pack(side='right')
-        self.news.grid_remove()
         self.tools = tk.Frame(f)
         self.tools.grid(sticky='ew', columnspan=2)
         tk.Label(self.tools, text='devkitPro, the free 3DS compiler, is needed once: tick "3DS Development" in its installer and keep C:\\devkitPro.',
@@ -329,6 +328,7 @@ class Builder:
         self.log.grid(sticky='nsew', columnspan=2, pady=(4, 0))
         f.rowconfigure(self.log.grid_info()['row'], weight=1)
         w.protocol('WM_DELETE_WINDOW', self.close)
+        self.news.grid_remove()                     # (now that each has its row)
         self.refresh()
         w.after(60, self.poll)
         try:                                        # as it was the last time
