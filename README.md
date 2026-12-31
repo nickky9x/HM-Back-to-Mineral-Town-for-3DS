@@ -74,6 +74,9 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 - **The horse goes along:** ride to town, the beach and the mountains. At a door you get off and he waits; ZL calls him,
   and with more hearts he hears it more surely and comes faster.
   He has two baskets, 8 slots of 9 each: X beside him opens them. Get off by a shipping bin and it is all shipped.
+- **Surprises in the mines:** a pitfall here and there drops you 1 to 5 floors, a floor in twenty has a treasure chest
+  (press A in front of it), and the hoe brings up junk, a bit of ore and, very seldom, the Fossil of Fish (5,000 G) or
+  the Pirate Treasure (10,000 G).
 - **Sprinklers:** 3 by 3, 5 by 5 and 7 by 7 squares, watered every morning, in the field and the greenhouse. Talk to
   Saibara with the watering can at hand; he asks for 3 copper, silver or gold ore and 2,000, 5,000 or 10,000 G.
 - **Two tools at once,** on Y and X.
@@ -99,6 +102,7 @@ effect the next time the game starts, the others at once.
 | **Slow in Crops** | Slower through crops (60%) and weeds (75%), with walking through crops on | Full speed |
 | **Horse Goes Along** | Ride him in every open-air area, two baskets on his back. Left out, he is in the stable the next morning | He stays on the farm. What is in the baskets is kept |
 | **Sprinklers** | Saibara makes them, and they water every morning | He makes none, and those you have stand still |
+| **Mine Surprises** | Pitfalls, chests, junk and rare finds (with the FoMT Mine System) | As in 1.0 |
 
 There is also a **Debug mode**, last in the list, to try everything at once. It asks for a code. You know the one.
 

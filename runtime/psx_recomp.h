@@ -335,6 +335,7 @@ void horse_speed(CPU *c);
 int  sprinkler_stands(uint32_t hand);            /* sprinkler.c */
 int  sprinkler_hit(CPU *c);
 void sprinkler_night(void);
+int  own_picture(uint32_t rec, uint32_t data, const uint8_t *dots, int foot, const uint16_t *pal, int x, int y, int pal_y);
 void sprinkler_draw(CPU *c);
 void sprinkler_talk_start(uint32_t villager, uint32_t player);
 void sprinkler_text_loaded(void);
@@ -449,7 +450,7 @@ uint32_t fish_caught(uint32_t item);
 enum { ITEM_ELLI_LEAVES, ITEM_BLACK_GRASS, ITEM_MYTHIC_STONE, ITEM_TELEPORT_STONE, ITEM_GODDESS_GEM, ITEM_KAPPA_GEM, ITEM_GODDESS_JEWEL, ITEM_KAPPA_JEWEL,
        ITEM_PINK_DIAMOND, ITEM_ALEXANDRITE, ITEM_DIAMOND, ITEM_EMERALD, ITEM_RUBY, ITEM_TOPAZ, ITEM_PERIDOT, ITEM_FLUORITE, ITEM_AGATE, ITEM_AMETHYST,
        ITEM_SAND_ROSE, ITEM_MOON_STONE,
-       ITEM_EGG_P, ITEM_EGG_X, ITEM_MAYO_P, ITEM_MAYO_X, ITEM_MILK_P, ITEM_MILK_X, ITEM_CHEESE_P, ITEM_CHEESE_X, ITEM_WOOL_P, ITEM_WOOL_X, ITEM_YARN_P, ITEM_YARN_X, ITEM_SPRINKLER_1, ITEM_SPRINKLER_2, ITEM_SPRINKLER_3, NEW_ITEMS };
+       ITEM_EGG_P, ITEM_EGG_X, ITEM_MAYO_P, ITEM_MAYO_X, ITEM_MILK_P, ITEM_MILK_X, ITEM_CHEESE_P, ITEM_CHEESE_X, ITEM_WOOL_P, ITEM_WOOL_X, ITEM_YARN_P, ITEM_YARN_X, ITEM_SPRINKLER_1, ITEM_SPRINKLER_2, ITEM_SPRINKLER_3, ITEM_PIRATE_TREASURE, ITEM_FISH_FOSSIL, NEW_ITEMS };
 /* the animals' products of the two best grades (products.c) */
 #define PRIZE_HOURS 600
 uint32_t product_like(uint32_t item);      /* the golden one it is like; any other item: itself */

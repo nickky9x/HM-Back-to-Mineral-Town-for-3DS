@@ -20,6 +20,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "mine_odds.h"
+#include "chest_art.h"
 
 #define MINE 0x8012D110u
 #define SQUARES(floor, x, y) (MINE + 22u + (uint32_t)(floor) * 100u + (uint32_t)(x) * 10u + (uint32_t)(y))
@@ -86,6 +87,9 @@
 #define ENTRY 0x8001C4E0u           /* a door of ours, as the areas' (44 bytes) */
 #define STONE_REC 0x8001C520u
 #define STONE_DATA 0x8001C600u      /* 200 bytes */
+#define CHEST_REC 0x8001CD00u        /* (the sprinklers' place: they are not in a mine) two of 48, then two of 200 */
+#define CHEST_DATA 0x8001CD90u
+#define CHEST_X 960
 #define STONE_X 896                 /* VRAM nothing uses */
 #define STONE_Y 160
 
@@ -96,7 +100,7 @@
 #define GOOD_SOUND 19
 #define SAIBARA 4
 
-enum { ROCK = 1, BREAKING = 2, LADDER = 16 };
+enum { ROCK = 1, BREAKING = 2, CHEST = 3, OPENED = 4, LADDER = 16, PIT = 32 };
 enum { SPRING, LAKE };
 #define DEBUG_SHOWN (1u << 30)
 static int h16(uint32_t at) { return (int16_t)MEM_R16(at); }
@@ -139,6 +143,8 @@ static void under_feet(int *col, int *row) {        /* the player's square, or t
 /* how many: more where the GBA's rooms are bigger */
 static int rocks_of(int floor) { return !floor ? 20 : floor % 5 == 0 ? 55 : floor % 3 == 0 ? 40 : 30; }
 
+#define CHEST_FLOORS 20             /* one floor in so many has one */
+#define PIT_FLOORS 6
 static void make_floor(void) {
     int floor = h16(S_FLOOR), kind = mine_kind(), px, py, ax = -9, ay = -9, n = 0, order[100];
     for (uint32_t i = 0; i < 100; i += 4) MEM_W32(CELLS + i, 0);
@@ -163,6 +169,16 @@ static void make_floor(void) {
             int id = order[i], x = id / 10, y = id % 10;
             if (x > 0 && y > 0 && x < 9 && y < 9) { MEM_W8(CELLS + (uint32_t)id, LADDER); ladders++; }
         }
+    if (g_cfg.minefinds && floor) {                 /* on squares with nothing: a chest, seldom, and a pitfall that is not seen */
+        int chest = !roll(CHEST_FLOORS) || lucky(), pit = floor < 250 && !roll(PIT_FLOORS);
+        for (int i = n - 1; i >= 0 && (chest || pit); i--) {
+            uint32_t at = CELLS + (uint32_t)order[i];
+            int x = order[i] / 10, y = order[i] % 10;
+            if (MEM_R8(at) || x < 1 || y < 1 || x > 8 || y > 8) continue;
+            MEM_W8(at, chest ? CHEST : PIT);
+            if (chest) chest = 0; else pit = 0;
+        }
+    }
     MEM_W16(S_BUILT, (uint16_t)(floor + 1));
     LOGI("mine: %s floor %d, %d rocks, %d ladders", kind == LAKE ? "lake" : "spring", floor, rocks < n - 8 ? rocks : n - 8, ladders);
 }
@@ -241,6 +257,8 @@ static void load_stone(void) {
     }
     for (uint32_t i = 0; i < 200; i += 4) MEM_W32(STONE_DATA + i, rd32(rec + i));
     between_call(&g_cpu, OPEN_PICTURE, STONE_REC, STONE_DATA);
+    own_picture(CHEST_REC, CHEST_DATA, CHEST_DOTS, CHEST_FOOT, CHEST_PAL, CHEST_X, 0, 64);
+    own_picture(CHEST_REC + 48, CHEST_DATA + 200, CHEST_OPEN_DOTS, CHEST_FOOT, CHEST_PAL, CHEST_X, 32, 64);
     stone_there = 1;
 }
 
@@ -280,19 +298,22 @@ void mine_draw(CPU *c) {
             picture = (uint32_t)(BREAKS - *b) / 3;
             --*b;
         }
+        uint32_t rec = v == CHEST ? CHEST_REC : v == OPENED ? CHEST_REC + 48 : STONE_REC;
         MEM_W16(WORK, (uint16_t)(x * 400 - 1800 + 150));                /* (where the field's are drawn in their squares) */
         MEM_W16(WORK + 2, (uint16_t)-100);
         MEM_W16(WORK + 4, (uint16_t)(1800 - y * 400 - 150));
         if (!draw_call(c, PROJECT, WORK, WORK + 8, 0, 0, 0, 0)) continue;
         uint32_t list = MEM_R32(MEM_R32(0x8005E3C0u) + 288u) + (MEM_R32(WORK + 16) >> 2 << 2);
-        draw_call(c, DRAW_PICTURE, list, STONE_REC, v == BREAKING, picture, MEM_R16(WORK + 8), MEM_R16(WORK + 12));
+        draw_call(c, DRAW_PICTURE, list, rec, v == BREAKING, picture, MEM_R16(WORK + 8), MEM_R16(WORK + 12));
     }
 }
 
 /* ------------------------------------------------------------------ in the way */
 static int rock_at(int32_t x, int32_t z) {         /* all of its square, as the field's */
     int col, row;
-    return find_square(x, z, &col, &row) && (MEM_R8(cell(col, row)) & 15) == ROCK;
+    if (!find_square(x, z, &col, &row)) return 0;
+    int v = MEM_R8(cell(col, row)) & 15;
+    return v == ROCK || v == CHEST || v == OPENED;
 }
 /* entry of 800BE6E4 (does a point, a0's first word, hit something of the field?): 2 = it does */
 int mine_solid(CPU *c) {
@@ -316,8 +337,8 @@ static int dug_x, dug_y;
 int mine_no_dig(void) {
     int x, y;
     if (!mine_on() || !front(&x, &y, 400)) return 0;
-    if ((MEM_R8(cell(x, y)) & 15) != ROCK) return 0;
-    return 1;
+    int v = MEM_R8(cell(x, y)) & 15;
+    return v == ROCK || v == CHEST || v == OPENED;
 }
 /* 801133CC (t0 = x, a1 = y): 1 = ours, at the walls and by the ladder up too */
 int mine_dig_at(CPU *c) {
@@ -344,6 +365,18 @@ static int curse_here(int floor) {                  /* the tool cursed on this f
     return -1;
 }
 
+/* where there would be nothing (about two digs in three; minefinds): the two great finds, deeper more often, and junk, or
+ * now and then a piece of ore or a stone after all */
+static uint32_t more_to_find(int floor, int lake) {
+    static const uint16_t junk[5] = { 233, 235, 236, 62, 58 };
+    int r = (int)roll(1000), most = 1 + floor / 80, fossil = 2 + floor / 50;
+    if (r < most) return NEW_ITEM + ITEM_PIRATE_TREASURE;
+    if ((r -= most) < fossil) return NEW_ITEM + ITEM_FISH_FOSSIL;
+    if ((r -= fossil) < 110) return junk[roll(5)];
+    if ((r -= 110) < 50) return lake ? NEW_ITEM + (roll(3) ? ITEM_AMETHYST : ITEM_FLUORITE) : floor < 60 || roll(3) ? 124 : 123;
+    return 0;
+}
+
 /* entry of 80113A20: what the hoe brings up (v0; 0 nothing) */
 int mine_dig_item(CPU *c) {
     if (!mine_on()) return 0;
@@ -364,6 +397,8 @@ int mine_dig_item(CPU *c) {
     if (r < odds[1]) { MEM_W16(COINS, (uint16_t)(5 + roll(16))); v = 102; goto done; }
     r -= odds[1];
     if (r < odds[2]) v = NEW_ITEM + ITEM_BLACK_GRASS;
+    else if (g_cfg.minefinds) v = more_to_find(floor, lake);
+    if (MEM_R8(cell(dug_x, dug_y)) & PIT) { MEM_W8(cell(dug_x, dug_y), MEM_R8(cell(dug_x, dug_y)) & ~(uint32_t)PIT); say("A pitfall! It is filled in now."); }
 done:
     c->r[2] = v;
     return 1;
@@ -767,11 +802,10 @@ static void teleport(void) {
 static volatile int asked;
 void debug_do(int what) { if (g_cfg.debugmode) asked = what; }
 
-static void go_down(int floor) {                    /* straight to a floor, by a ladder under the feet */
+static void ladder_here(int floor) {                /* under his feet, and it leads to that floor */
     int x, y;
     if (floor < 1) floor = 1;
     if (floor > 255) floor = 255;
-    if (!mine_on()) { say("Debug: only in a mine."); return; }
     under_feet(&x, &y);
     if (x < 1) x = 1;
     if (x > 8) x = 8;
@@ -782,10 +816,14 @@ static void go_down(int floor) {                    /* straight to a floor, by a
     MEM_W8(SQUARES(h16(MINE), x, y), 2);
     MEM_W16(MINE + 8, (uint16_t)x);
     MEM_W16(MINE + 10, (uint16_t)y);
+}
+static void go_down(int floor) {                    /* straight to a floor, once he says yes */
+    if (!mine_on()) { say("Debug: only in a mine."); return; }
+    ladder_here(floor);
     uint32_t regs[32];
     memcpy(regs, g_cpu.r, sizeof regs);
     g_cpu.r[29] -= 0x80;
-    g_cpu.r[4] = 1; g_cpu.r[5] = (uint32_t)h16(MINE); g_cpu.r[6] = (uint32_t)x; g_cpu.r[7] = (uint32_t)y;
+    g_cpu.r[4] = 1; g_cpu.r[5] = (uint32_t)h16(MINE); g_cpu.r[6] = (uint32_t)h16(MINE + 8); g_cpu.r[7] = (uint32_t)h16(MINE + 10);
     call_addr(&g_cpu, 0x80112EC4u);
     memcpy(g_cpu.r, regs, sizeof regs);
 }
@@ -986,6 +1024,67 @@ static void do_debug(void) {
     }
 }
 
+/* ------------------------------------------------------------------ pitfalls and chests (minefinds) */
+#define PRESSED 0x801231F8u
+#define CROSS 0x40u
+#define FALL_SOUND 7
+#define OPEN_FOR 60                 /* ticks it stands open */
+static void open_chest(int floor, int lake) {
+    char t[64];
+    int r = (int)roll(100), id = 0, n = 1;
+    if (r < 45) {
+        int gold = (300 + floor * 15 + (int)roll(400)) / 10 * 10;
+        MEM_W32(MONEY, MEM_R32(MONEY) + (uint32_t)gold);
+        snprintf(t, sizeof t, "The chest had %dG in it!", gold);
+        say(t);
+        return;
+    }
+    if (r < 65) { id = lake ? (int)NEW_ITEM + (floor < 100 ? ITEM_PERIDOT : floor < 180 ? ITEM_RUBY : ITEM_DIAMOND) : floor < 60 ? 123 : floor < 180 ? 122 : 96; n = 3; }
+    else if (r < 80) id = (int)NEW_ITEM + ITEM_ELLI_LEAVES;
+    else if (r < 88) id = (int)NEW_ITEM + ITEM_FISH_FOSSIL;
+    else if (r < 92) id = (int)NEW_ITEM + ITEM_PIRATE_TREASURE;
+    else id = 235;                                  /* a boot */
+    if (n > 1 && g_cfg.bagstack && give_bag(id, n)) { say("There were three in the chest!"); return; }
+    MEM_W16(GIVEN, (uint16_t)id);
+    MEM_W16(GIVEN + 2, 0);
+    MEM_W16(GIVEN + 4, 1);
+    between_call(&g_cpu, GIVE_ITEM, GIVEN, 0);
+}
+/* as the yes to the ladder's question (801138A0) */
+static void fall(int floor) {
+    ladder_here(floor);
+    between_call(&g_cpu, 0x800CB4E0u, 0, 0);
+    MEM_W32(AREA_STEP, 5);
+    between_call(&g_cpu, 0x80013328u, 10, 5);
+    MEM_W32(AREA_WANTED, MEM_R32(AREA_WANTED) + 1);
+    MEM_W16(MINE, MEM_R16(MINE) + 1);
+    between_call(&g_cpu, FLAG_SET, 68, 1);
+    MEM_W32(MINE + 1024, MEM_R32(MINE + 1024) | 0x2000u);
+    mine_down();
+}
+static void surprises(void) {
+    static int open_left;
+    int x, y, floor = h16(S_FLOOR);
+    if (!g_cfg.minefinds || !mine_on() || !stone_there || h16(S_BUILT) != floor + 1) return;
+    if (open_left && !--open_left) for (uint32_t i = 0; i < 100; i++) if ((MEM_R8(CELLS + i) & 15) == OPENED) MEM_W8(CELLS + i, 0);
+    if ((MEM_R32(PLAYER_STATE) & NOT_NOW) || MEM_R32(AREA_STEP)) return;
+    if (find_square((int32_t)MEM_R32(PLAYER_POS), (int32_t)MEM_R32(PLAYER_POS + 8), &x, &y) && MEM_R8(cell(x, y)) & PIT) {
+        int n = 1 + (int)roll(5);
+        char t[64];
+        MEM_W8(cell(x, y), 0);
+        sound(FALL_SOUND);
+        snprintf(t, sizeof t, n > 1 ? "A pitfall! You fell %d floors." : "A pitfall! You fell a floor.", n);
+        say(t);
+        fall(floor + n);
+        return;
+    }
+    if (!(MEM_R32(PRESSED) & CROSS) || MEM_R16(ITEM_HAND) || !front(&x, &y, 300) || (MEM_R8(cell(x, y)) & 15) != CHEST) return;
+    MEM_W8(cell(x, y), OPENED);
+    open_left = OPEN_FOR;
+    sound(GOOD_SOUND);
+    open_chest(floor, mine_kind() == LAKE);
+}
+
 /* bagstack goes off only with no pile left: what is more than one in a place of the rucksack or in the hands, and what
  * is in the box, would be lost. Left so (switched off on the title screen), it stays on until there is none */
 #define BASKET_AT 0x800712C0u
@@ -1037,6 +1136,7 @@ void mine_tick(void) {
         shown = key;
         cheat |= DEBUG_SHOWN;
     } else cheat &= ~DEBUG_SHOWN;
+    surprises();
     if (MEM_R32(PLAYER_STATE) & NOT_NOW) return;
     if (g_cfg.bigmine) merge_jewels();
     sort_tools();

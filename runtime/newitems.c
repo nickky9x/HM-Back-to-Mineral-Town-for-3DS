@@ -104,6 +104,8 @@ static const New news[NEW_ITEMS] = {
     [ITEM_SPRINKLER_1] = { 58, 97, 0, 0, 0, { { 0 } }, "Copper Sprinkler", "Put it on the field.\nEvery morning it waters\n3 by 3 squares." },
     [ITEM_SPRINKLER_2] = { 58, 97, 0, 0, 0, { { 0 } }, "Silver Sprinkler", "Put it on the field.\nEvery morning it waters\n5 by 5 squares." },
     [ITEM_SPRINKLER_3] = { 58, 97, 0, 0, 0, { { 0 } }, "Gold Sprinkler", "Put it on the field.\nEvery morning it waters\n7 by 7 squares." },
+    [ITEM_PIRATE_TREASURE] = { 98, 97, 10000, 0, 0, { { 0 } }, "Pirate Treasure", "A chest full of gold.\nIt sells for a fortune." },
+    [ITEM_FISH_FOSSIL] = { 98, 97, 5000, 0, 0, { { 0 } }, "Fossil of Fish", "A fish of long ago,\nturned to stone.\nIt sells for a lot." },
 };
 /* where the texts are, in sectors from the texts' start: the dummies (the pictures have PICTURE_BLOCK), what the
  * pictures leave, two texts with nothing and 28 sectors of A_FILE.BIN with nothing, after the texts */
@@ -446,17 +448,20 @@ static void paint_egg(int kind, uint8_t *b) {
  * rectangles, +24 the pieces, 12 bytes each: the rectangle, the palette, x, y) */
 #include "item_art.h"
 #include "sprinkler_art.h"
+#include "finds_art.h"
 static const Art *art_of(int id) {
     if (id < (int)NEW_ITEM && !g_cfg.bestgoods) return NULL;
     for (size_t i = 0; i < sizeof ARTS / sizeof *ARTS; i++) if (ARTS[i].id == id) return &ARTS[i];
-    int k = id - (int)NEW_ITEM - ITEM_SPRINKLER_1;
-    if (k >= 0 && k < 3) {
-        static Art own[3];
-        own[k].id = (uint16_t)id;
-        memcpy(own[k].pal, SPRINKLER_PAL[k], sizeof own[k].pal);
-        memcpy(own[k].whole, SPRINKLER_DOTS, 512);
-        memcpy(own[k].broken, SPRINKLER_DOTS, 512);
-        return &own[k];
+    static const struct { const uint16_t *pal; const uint8_t *dots; } OWN[] = { { SPRINKLER_PAL[0], SPRINKLER_DOTS }, { SPRINKLER_PAL[1], SPRINKLER_DOTS },
+        { SPRINKLER_PAL[2], SPRINKLER_DOTS }, { TREASURE_PAL, TREASURE_DOTS }, { FOSSIL_PAL, FOSSIL_DOTS } };
+    unsigned k = (unsigned)(id - (int)NEW_ITEM - ITEM_SPRINKLER_1);
+    if (k < sizeof OWN / sizeof *OWN) {
+        static Art own;
+        own.id = (uint16_t)id;
+        memcpy(own.pal, OWN[k].pal, sizeof own.pal);
+        memcpy(own.whole, OWN[k].dots, 512);
+        memcpy(own.broken, OWN[k].dots, 512);
+        return &own;
     }
     return NULL;
 }

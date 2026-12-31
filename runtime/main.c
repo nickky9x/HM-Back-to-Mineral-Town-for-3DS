@@ -353,6 +353,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "bigmine")) g_cfg.bigmine = atoi(val);
     else if (!strcmp(key, "animalcare")) g_cfg.animalcare = atoi(val);
     else if (!strcmp(key, "oldage")) g_cfg.oldage = atoi(val);
+    else if (!strcmp(key, "minefinds")) g_cfg.minefinds = atoi(val);
     else if (!strcmp(key, "sprinkler")) g_cfg.sprinkler = atoi(val);
     else if (!strcmp(key, "horsefree")) g_cfg.horsefree = atoi(val);
     else if (!strcmp(key, "slowcrops")) g_cfg.slowcrops = atoi(val);
@@ -663,7 +664,7 @@ int main(int argc, char **argv) {
     g_cfg.scale = 3;
     g_cfg.aspect_4_3 = 1;
     g_cfg.vsync = 1;
-    g_cfg.bagstack = g_cfg.bigmine = g_cfg.bestgoods = g_cfg.animalcare = g_cfg.slowcrops = g_cfg.horsefree = g_cfg.sprinkler = 1;      /* the mod's (oldage: off) */
+    g_cfg.bagstack = g_cfg.bigmine = g_cfg.bestgoods = g_cfg.animalcare = g_cfg.slowcrops = g_cfg.horsefree = g_cfg.sprinkler = g_cfg.minefinds = 1;      /* the mod's (oldage: off) */
     g_cfg.allow_fast_forward = 1;
     g_cfg.autoslot = 1;
     g_cfg.artfix = 1;

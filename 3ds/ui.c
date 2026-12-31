@@ -90,6 +90,7 @@ static Patch rules[] = {
     P(slowcrops, slowcrops, 1, 0, 0),
     P(horsefree, horsefree, 1, 0, 0),
     P(sprinkler, sprinkler, 1, 0, 0),
+    P(minefinds, minefinds, 1, 0, 0),
     P(pileamount, pileamount, 1, 0, 0),
     P(shipopen, shipopen, 1, 0, 0),
     P(bulkfood, bulkfood, 1, 0, 0),

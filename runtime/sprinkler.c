@@ -92,7 +92,6 @@ void sprinkler_night(void) {
 #define PROJECT 0x800F5888u
 #define DRAW_PICTURE 0x80015EE8u
 
-static uint8_t stone[200];
 static void send(int x, int y, int w, int h, const uint16_t *v) {
     gpu_write_gp0(0xA0000000u);
     gpu_write_gp0((uint32_t)y << 16 | (uint32_t)x);
@@ -101,7 +100,10 @@ static void send(int x, int y, int w, int h, const uint16_t *v) {
 }
 static void half(uint8_t *p, int v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static uint32_t word(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static int pictures(void) {
+/* a picture of our own, 32 by 32 dots, sent to the VRAM at x, y with its colours at x, pal_y, and the game's record of it (48
+ * bytes at rec, 200 at data): as the stone's with this one part, its foot where the stone's is */
+int own_picture(uint32_t rec, uint32_t data, const uint8_t *from, int foot, const uint16_t *pal, int x, int y, int pal_y) {
+    static uint8_t stone[200];
     static int have;
     if (!have) {
         uint8_t raw[2352];
@@ -110,18 +112,21 @@ static int pictures(void) {
         have = 1;
     }
     uint16_t dots[8 * 32];
-    for (int i = 0; i < 8 * 32; i++) dots[i] = (uint16_t)(SPRINKLER_DOTS[i * 2] | SPRINKLER_DOTS[i * 2 + 1] << 8);
-    send(PLACE_X, PLACE_Y, 8, 32, dots);
-    for (int k = 0; k < KINDS; k++) {
-        send(PLACE_X, PLACE_Y + COLOURS_Y + k, 16, 1, SPRINKLER_PAL[k]);
-        uint8_t d[200];
-        memcpy(d, stone, sizeof d);
-        half(d + 36, PLACE_X); half(d + 38, PLACE_Y); half(d + 40, 8); half(d + 42, 32);
-        half(d + 44, PLACE_X); half(d + 46, PLACE_Y + COLOURS_Y + k);
-        half(d + 92 + 4, -16); half(d + 92 + 6, 7 - SPRINKLER_FOOT);     /* (its foot where the stone's is) */
-        for (uint32_t i = 0; i < 200; i += 4) MEM_W32(DATA + (uint32_t)k * 200 + i, word(d + i));
-        between_call(&g_cpu, OPEN_PICTURE, REC + (uint32_t)k * 48, DATA + (uint32_t)k * 200);
-    }
+    for (int i = 0; i < 8 * 32; i++) dots[i] = (uint16_t)(from[i * 2] | from[i * 2 + 1] << 8);
+    send(x, y, 8, 32, dots);
+    send(x, pal_y, 16, 1, pal);
+    uint8_t d[200];
+    memcpy(d, stone, sizeof d);
+    half(d + 36, x); half(d + 38, y); half(d + 40, 8); half(d + 42, 32);
+    half(d + 44, x); half(d + 46, pal_y);
+    half(d + 92 + 4, -16); half(d + 92 + 6, 7 - foot);
+    for (uint32_t i = 0; i < 200; i += 4) MEM_W32(data + i, word(d + i));
+    between_call(&g_cpu, OPEN_PICTURE, rec, data);
+    return 1;
+}
+static int pictures(void) {
+    for (int k = 0; k < KINDS; k++)
+        if (!own_picture(REC + (uint32_t)k * 48, DATA + (uint32_t)k * 200, SPRINKLER_DOTS, SPRINKLER_FOOT, SPRINKLER_PAL[k], PLACE_X, PLACE_Y, PLACE_Y + COLOURS_Y + k)) return 0;
     return 1;
 }
 

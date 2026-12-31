@@ -341,6 +341,7 @@ typedef struct {
     int  bigmine;               /* Friends of Mineral Town's mines: 255 floors (mine.c), the cursed tools (curse.c), the jewels, the Teleport Stone, Elli Leaves */
     int  animalcare;            /* brushing counts, the bell calls all by the shortest way (animals.c, bell.c, path.c) */
     int  oldage;                /* the animals die of age, as the game meant (animals.c) */
+    int  minefinds;             /* pitfalls, chests and more to dig up in the mines (mine.c) */
     int  sprinkler;             /* sprinklers made and working (sprinkler.c) */
     int  horsefree;             /* riding off the farm (horse.c) */
     int  slowcrops;             /* walking through crops and weeds is slower (fixes.c) */
