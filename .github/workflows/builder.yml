@@ -33,6 +33,8 @@ jobs:
           typedef struct { uint16_t id, pal[16]; uint8_t whole[512], broken[512]; } Art;
           static const Art ARTS[1];
           static const uint16_t SHARDS[1][2], ROUND[1][2];
+          typedef struct { uint16_t id, pal[16]; uint8_t dots[512]; } Good;
+          static const Good GOODS[1];
           EOF
           python3 3ds/lang/make_text.py en build/3ds
           make -C 3ds -j4 objects
