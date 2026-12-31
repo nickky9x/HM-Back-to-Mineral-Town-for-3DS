@@ -110,7 +110,7 @@ def our_title(raw):
         text = f.read()
     first = int(re.search(r'#define TITLE_ROW (\d+)', text).group(1))
     table = lambda name: [int(v.rstrip('u'), 0) for v in
-                          re.search(name + r'\[\] = \{(.*?)\}', text, re.S).group(1).replace('\n', ' ').split(',') if v.strip()]
+                          re.search(name + r'\[\d*\] = \{(.*?)\}', text, re.S).group(1).replace('\n', ' ').split(',') if v.strip()]
     runs, sums, px, i = table('TITLE_RUNS'), table('TITLE_SUMS'), bytearray(raw), 0
     good = set()
     for k, want in enumerate(sums):
