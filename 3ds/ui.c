@@ -89,6 +89,7 @@ static Patch rules[] = {
     P(oldage, oldage, 1, 0, 0),
     P(slowcrops, slowcrops, 1, 0, 0),
     P(horsefree, horsefree, 1, 0, 0),
+    P(sprinkler, sprinkler, 1, 0, 0),
     P(pileamount, pileamount, 1, 0, 0),
     P(shipopen, shipopen, 1, 0, 0),
     P(bulkfood, bulkfood, 1, 0, 0),
@@ -2122,6 +2123,7 @@ static void page_crops(void) {
         if (k >= 0) draw_rect(px, py, 3, 3, ripe ? RGB(250, 130, 20) : k == 15 ? RGB(130, 180, 60) : RGB(50, 140, 40));
         else if (type == 58) draw_rect(px + 1, py + 1, 2, 2, RGB(110, 160, 70));                /* weeds */
         else if (type >= 59 && type <= 64) draw_rect(px + 1, py + 1, 2, 2, RGB(130, 126, 120)); /* stones, wood */
+        else if (item_is_new(type)) draw_rect(px, py, 3, 3, RGB(60, 130, 230));                 /* a sprinkler */
     }
     int y = H_HEAD + 128;
     if (!sum) art_text(10, y, 1, LEFT, SOFT, 176, T(nothing_planted));

@@ -332,6 +332,14 @@ uint32_t horse_door(CPU *c, uint32_t faces);
 int horse_waits(CPU *c);
 int horse_whistled(uint32_t what);
 void horse_speed(CPU *c);
+int  sprinkler_stands(uint32_t hand);            /* sprinkler.c */
+int  sprinkler_hit(CPU *c);
+void sprinkler_night(void);
+void sprinkler_draw(CPU *c);
+void sprinkler_talk_start(uint32_t villager, uint32_t player);
+void sprinkler_text_loaded(void);
+void sprinkler_text_tick(CPU *c);
+void sprinkler_menu_answered(uint32_t answer);
 void horse_look(void);
 #define HORSE_BOX 0x8001D180u                    /* horsebox.c: 16 places of 6 bytes, then its mark (the game's instructions, which nothing reads) */
 #define HORSE_PLACES 16u
@@ -441,7 +449,7 @@ uint32_t fish_caught(uint32_t item);
 enum { ITEM_ELLI_LEAVES, ITEM_BLACK_GRASS, ITEM_MYTHIC_STONE, ITEM_TELEPORT_STONE, ITEM_GODDESS_GEM, ITEM_KAPPA_GEM, ITEM_GODDESS_JEWEL, ITEM_KAPPA_JEWEL,
        ITEM_PINK_DIAMOND, ITEM_ALEXANDRITE, ITEM_DIAMOND, ITEM_EMERALD, ITEM_RUBY, ITEM_TOPAZ, ITEM_PERIDOT, ITEM_FLUORITE, ITEM_AGATE, ITEM_AMETHYST,
        ITEM_SAND_ROSE, ITEM_MOON_STONE,
-       ITEM_EGG_P, ITEM_EGG_X, ITEM_MAYO_P, ITEM_MAYO_X, ITEM_MILK_P, ITEM_MILK_X, ITEM_CHEESE_P, ITEM_CHEESE_X, ITEM_WOOL_P, ITEM_WOOL_X, ITEM_YARN_P, ITEM_YARN_X, NEW_ITEMS };
+       ITEM_EGG_P, ITEM_EGG_X, ITEM_MAYO_P, ITEM_MAYO_X, ITEM_MILK_P, ITEM_MILK_X, ITEM_CHEESE_P, ITEM_CHEESE_X, ITEM_WOOL_P, ITEM_WOOL_X, ITEM_YARN_P, ITEM_YARN_X, ITEM_SPRINKLER_1, ITEM_SPRINKLER_2, ITEM_SPRINKLER_3, NEW_ITEMS };
 /* the animals' products of the two best grades (products.c) */
 #define PRIZE_HOURS 600
 uint32_t product_like(uint32_t item);      /* the golden one it is like; any other item: itself */
@@ -485,6 +493,8 @@ uint32_t item_text_at(uint32_t file, uint32_t at);
 uint32_t item_pieces(uint32_t more, uint32_t next);
 uint32_t item_piece(uint32_t first);
 void new_item_sector(uint32_t lba, uint8_t *raw);
+#define NEW_ITEM_BEYOND 400000u                  /* sectors past the end of every disc */
+int  new_item_beyond(uint32_t lba, uint8_t *raw);
 int new_item_cooked(CPU *c);
 int new_dish_name(CPU *c);
 int item_icon(int id);                     /* whose picture a thing has: a mayonnaise's is a jar's (bestgoods) */

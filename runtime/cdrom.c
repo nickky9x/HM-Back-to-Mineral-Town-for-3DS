@@ -84,6 +84,7 @@ static int read_sector(uint32_t lba, uint8_t *buf) {
 }
 
 int cdrom_read_sector_raw(uint32_t lba, uint8_t *buf) {
+    if (new_item_beyond(lba, buf)) return 1;
     int ok = read_sector(lba, buf);
     if (ok) new_item_sector(lba, buf);              /* (newitems.c) */
     return ok;
@@ -423,7 +424,7 @@ void cdrom_read_event(void) {
                                          * (not while the world is on the screen: what is read then must not stop it) */
     static uint64_t last_read;
     if (g_cpu.cycles - last_read > PSX_CPU_HZ / 2) in_a_row = 0;
-    if (((cd.mode & 0x40) || in_a_row < 8 || platform_3d_scene_now()) && !cd_hurried && !use_pak && late < 100 && !disc_ahead_ready(cd.cur_lba)) {
+    if (((cd.mode & 0x40) || in_a_row < 8 || platform_3d_scene_now()) && !cd_hurried && !use_pak && late < 100 && cd.cur_lba < NEW_ITEM_BEYOND && !disc_ahead_ready(cd.cur_lba)) {
         late++;
         sched_set(EV_CDROM_READ, g_cpu.cycles + 33869);
         return;

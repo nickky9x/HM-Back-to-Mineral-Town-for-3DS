@@ -101,12 +101,21 @@ static const New news[NEW_ITEMS] = {
         "Made of wool\nof the grade P." },
     [ITEM_YARN_X] = { 230, 230, 4000, 0, 0, { { 184, 36, 64 }, { 248, 112, 136 }, { 255, 228, 230 } }, "Yarn ball X",
         "Made of wool\nof the grade X." },
+    [ITEM_SPRINKLER_1] = { 58, 97, 0, 0, 0, { { 0 } }, "Copper Sprinkler", "Put it on the field.\nEvery morning it waters\n3 by 3 squares." },
+    [ITEM_SPRINKLER_2] = { 58, 97, 0, 0, 0, { { 0 } }, "Silver Sprinkler", "Put it on the field.\nEvery morning it waters\n5 by 5 squares." },
+    [ITEM_SPRINKLER_3] = { 58, 97, 0, 0, 0, { { 0 } }, "Gold Sprinkler", "Put it on the field.\nEvery morning it waters\n7 by 7 squares." },
 };
 /* where the texts are, in sectors from the texts' start: the dummies (the pictures have PICTURE_BLOCK), what the
  * pictures leave, two texts with nothing and 28 sectors of A_FILE.BIN with nothing, after the texts */
 #define NOTHING_AT 14389u
+/* That is room for DISC_ITEMS. The ones after them are asked from sectors no disc has (a CD ends before 360000), which
+ * cdrom.c lets us make whole: the texts first, 4 sectors each, then the pictures */
+#define DISC_ITEMS 32
+#define BEYOND NEW_ITEM_BEYOND
+#define BEYOND_PICTURES 512u
+static uint32_t beyond(void) { return (BEYOND - MEM_R32(A_FILE_LBA)) * 2048u; }        /* as a place in A_FILE.BIN */
 #define D(n) (n) * 4
-static const uint16_t text_place[NEW_ITEMS] = { D(475), D(476), D(477), D(478), D(479), D(558), D(559), D(630), D(882), D(883), D(884), D(885), D(886), D(887), D(916), D(917), D(918), D(965), D(966), D(967), D(968), D(969), D(348), D(349), PICTURE_BLOCK * 4 + 20,
+static const uint16_t text_place[DISC_ITEMS] = { D(475), D(476), D(477), D(478), D(479), D(558), D(559), D(630), D(882), D(883), D(884), D(885), D(886), D(887), D(916), D(917), D(918), D(965), D(966), D(967), D(968), D(969), D(348), D(349), PICTURE_BLOCK * 4 + 20,
     NOTHING_AT + 0, NOTHING_AT + 4, NOTHING_AT + 8, NOTHING_AT + 12, NOTHING_AT + 16, NOTHING_AT + 20, NOTHING_AT + 24 };
 #undef D
 
@@ -196,7 +205,7 @@ void new_items_tick(void) {
             uint32_t v = MEM_R32(from + k);
             if (k == 16) v = (uint32_t)n->price << 16;                  /* not bought, sold for */
             if (k == 32 && n->stamina) v = (v & 0xFFFF0000u) | (uint8_t)n->stamina | (uint32_t)(uint8_t)n->tired << 8;
-            if (k == 12 && i < ITEM_EGG_P) v = (v & 0xFFFFu) | (sprite_column[i] ? (TASTE_ROWS - TASTES) / 16 + i : 0xFFFFu) << 16;
+            if (k == 12 && (i < ITEM_EGG_P || i > ITEM_YARN_X)) v = (v & 0xFFFFu) | (sprite_column[i] ? (TASTE_ROWS - TASTES) / 16 + i : 0xFFFFu) << 16;
             if (MEM_R32(to + k) != v) MEM_W32(to + k, v);
         }
         for (uint32_t k = 0; k < 4; k++) if (MEM_R32(rows + i * 16 + k * 4) != tastes[i][k]) MEM_W32(rows + i * 16 + k * 4, tastes[i][k]);
@@ -210,12 +219,14 @@ static uint32_t picture_sector(uint32_t i) { return i < OLD_NEW ? PICTURE_BLOCK 
 uint32_t item_picture_at(uint32_t at) {
     uint32_t k = (at - PICTURES_AT) >> 11;
     if (at < PICTURES_AT || k < NEW_ITEM || k >= NEW_ITEM + NEW_ITEMS) return at;
+    if (k - NEW_ITEM >= DISC_ITEMS) return beyond() + (BEYOND_PICTURES + k - NEW_ITEM) * 2048u;
     return MEM_R32(FILE_START(TEXTS)) + (picture_sector(k - NEW_ITEM) << 11);
 }
 
 /* entry of 80014CBC (a0 the file, a1 the place in it) */
 uint32_t item_text_at(uint32_t file, uint32_t at) {
     int n = file == TEXTS ? number(at / TEXT_SIZE) : -1;
+    if (n >= DISC_ITEMS) return beyond() - MEM_R32(FILE_START(TEXTS)) + (uint32_t)n * TEXT_SIZE + at % TEXT_SIZE;
     return n < 0 ? at : text_place[n] * 2048u + at % TEXT_SIZE;
 }
 
@@ -434,9 +445,19 @@ static void paint_egg(int kind, uint8_t *b) {
 /* ours, drawn: over whatever picture is there. It stands as high as that one did (the tables before the pack: +16 the
  * rectangles, +24 the pieces, 12 bytes each: the rectangle, the palette, x, y) */
 #include "item_art.h"
+#include "sprinkler_art.h"
 static const Art *art_of(int id) {
     if (id < (int)NEW_ITEM && !g_cfg.bestgoods) return NULL;
     for (size_t i = 0; i < sizeof ARTS / sizeof *ARTS; i++) if (ARTS[i].id == id) return &ARTS[i];
+    int k = id - (int)NEW_ITEM - ITEM_SPRINKLER_1;
+    if (k >= 0 && k < 3) {
+        static Art own[3];
+        own[k].id = (uint16_t)id;
+        memcpy(own[k].pal, SPRINKLER_PAL[k], sizeof own[k].pal);
+        memcpy(own[k].whole, SPRINKLER_DOTS, 512);
+        memcpy(own[k].broken, SPRINKLER_DOTS, 512);
+        return &own[k];
+    }
     return NULL;
 }
 static int foot(const uint8_t *px) {
@@ -596,7 +617,7 @@ void new_item_sector(uint32_t lba, uint8_t *raw) {
     }
     if (!base || !texts || lba < base + texts) return;
     uint32_t s = lba - base - texts;
-    uint32_t i = s - PICTURE_BLOCK * 4 < OLD_NEW ? s - PICTURE_BLOCK * 4 : s - PICTURE_BLOCK_2 * 4 < NEW_ITEMS - OLD_NEW ? s - PICTURE_BLOCK_2 * 4 + OLD_NEW : NEW_ITEMS;
+    uint32_t i = s - PICTURE_BLOCK * 4 < OLD_NEW ? s - PICTURE_BLOCK * 4 : s - PICTURE_BLOCK_2 * 4 < DISC_ITEMS - OLD_NEW ? s - PICTURE_BLOCK_2 * 4 + OLD_NEW : NEW_ITEMS;
     if (i < NEW_ITEMS) {
         if (!have[i]) {
             static uint8_t other[2352];
@@ -612,7 +633,7 @@ void new_item_sector(uint32_t lba, uint8_t *raw) {
         memcpy(raw + 24, made[i], 2048);
         return;
     }
-    for (i = 0; i < NEW_ITEMS; i++) {
+    for (i = 0; i < DISC_ITEMS; i++) {
         uint32_t k = s - text_place[i];
         if (k > 3) continue;
         if (k == TEXT_AT >> 11) words(&news[i], raw + 24);
@@ -623,6 +644,29 @@ void new_item_sector(uint32_t lba, uint8_t *raw) {
         }
         return;
     }
+}
+
+/* a sector past the end of every disc (raw: another's, for its head): 1 it is one of ours, made */
+int new_item_beyond(uint32_t lba, uint8_t *raw) {
+    static uint8_t other[2352];
+    uint32_t s = lba - BEYOND, base = MEM_R32(A_FILE_LBA);
+    if (lba < BEYOND || s >= BEYOND_PICTURES + NEW_ITEMS || !base) return 0;
+    if (!cdrom_read_sector_raw(base + (PICTURES_AT >> 11) + 97, other)) return 0;           /* (its head, and the shape of a picture) */
+    memcpy(raw, other, sizeof other);
+    uint32_t at = lba + 150, msf[3] = { at / 4500, at / 75 % 60, at % 75 };          /* (the game looks where it says it is) */
+    for (int i = 0; i < 3; i++) raw[12 + i] = (uint8_t)(msf[i] / 10 << 4 | msf[i] % 10);
+    if (s >= BEYOND_PICTURES) {
+        uint32_t i = s - BEYOND_PICTURES;
+        if (i < DISC_ITEMS || !cdrom_read_sector_raw(base + (PICTURES_AT >> 11) + (uint32_t)news[i].icon, other)) return 0;
+        memcpy(raw + 24, other + 24, 2048);
+        item_paint((int)(NEW_ITEM + i), raw + 24);
+        return 1;
+    }
+    memset(raw + 24, 0, 2048);
+    if (s / 4 < DISC_ITEMS || s / 4 >= NEW_ITEMS) return 1;
+    if (s % 4 == TEXT_AT >> 11) words(&news[s / 4], raw + 24);
+    else if (s % 4 == 0 && cdrom_read_sector_raw(base + (MEM_R32(FILE_START(TEXTS)) >> 11) + text_place[0], other)) memcpy(raw + 24, other + 24, 2048);
+    return 1;
 }
 
 /* entry of 80100A34 (a0 a dish; v0 where its name is, from 8005175C + the word 80054BBC): the list of the known ones

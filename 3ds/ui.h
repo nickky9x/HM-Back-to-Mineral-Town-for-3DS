@@ -29,7 +29,7 @@ void store_touch(bool held, int x, int y);
 /* tastes.c: what the people think of things, as far as it was found out */
 #define TASTE_PEOPLE 37                 /* the game's numbers of people */
 #define TASTE_ITEMS 352
-#define TASTE_NEW 32                       /* the new items (runtime/newitems.c): after the others in the lists */
+#define TASTE_NEW 35                       /* the new items (runtime/newitems.c): after the others in the lists */
 #define TASTE_ALL (TASTE_ITEMS + TASTE_NEW)
 int  taste_index(int item);                                 /* 1 to TASTE_ALL - 1, 0 none */
 int  taste_item(int index);

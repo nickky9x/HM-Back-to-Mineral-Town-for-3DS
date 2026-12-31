@@ -574,7 +574,7 @@ static int only_one(int id) {
     id -= (int)NEW_ITEM;
     return id == ITEM_TELEPORT_STONE || id == ITEM_GODDESS_GEM || id == ITEM_KAPPA_GEM || id == ITEM_GODDESS_JEWEL || id == ITEM_KAPPA_JEWEL;
 }
-void mine_thrown(uint32_t item) { if (!g_view2_run && only_one((int16_t)MEM_R16(item))) lost = (int16_t)MEM_R16(item); }
+void mine_thrown(uint32_t item) { if (!g_view2_run && (only_one((int16_t)MEM_R16(item)) || sprinkler_stands(item))) lost = (int16_t)MEM_R16(item); }
 
 /* ------------------------------------------------------------------ the curses, broken as in the GBA's */
 enum { SICKLE, HOE, AXE, HAMMER, CAN, ROD };
