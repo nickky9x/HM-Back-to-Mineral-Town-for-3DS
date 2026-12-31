@@ -209,6 +209,25 @@ uint32_t crop_walk_solid(CPU *c, uint32_t solid, uint32_t query, uint32_t record
     return own_field(c) && !face_own_ripe ? 0 : solid;
 }
 
+/* Walking through what grows is slower (slowcrops): the step of this frame (the farmer's +272 / +280, about to be
+ * added to its place, 800CABD8) is cut on a field with a crop that has come up (CROP_PACE in 100) or a weed
+ * (WEED_PACE), the ones that stood in the way before cropwalk. Not in a jump (0x40000000). */
+#define CROP_PACE 60
+#define WEED_PACE 75
+void crop_walk_slow(CPU *c) {
+    uint32_t player = c->r[17];
+    int32_t vx = (int32_t)MEM_R32(player + 272), vz = (int32_t)MEM_R32(player + 280);
+    if (!g_cfg.slowcrops || (!vx && !vz) || (MEM_R32(player + 108) & 0x40000000u)) return;
+    int gh = MEM_R16(AREA_KIND) == 6, col, row;
+    if (!gh && MEM_R16(AREA_KIND) != 1) return;
+    if (!field_at(c, c->r[29], gh, (int32_t)MEM_R32(player + 256), (int32_t)MEM_R32(player + 264), &col, &row)) return;
+    uint32_t rec = FIELD_RECORDS + (uint32_t)MEM_R16(field_addr(gh, col, row)) * 40u;
+    int pace = MEM_R16(rec) == CROP_FLAGS && (int8_t)MEM_R8(rec + 3) != -1 ? CROP_PACE
+             : MEM_R16(rec) == WEED_FLAGS && MEM_R16(rec + 14) == WEED_ITEM ? WEED_PACE : 100;
+    MEM_W32(player + 272, (uint32_t)(vx * pace / 100));
+    MEM_W32(player + 280, (uint32_t)(vz * pace / 100));
+}
+
 /* Shipping bins that take what falls near them (shipreach): a thrown item (52 bytes, a0 of its
  * flight 800CC7CC: +2 the item, +12 its fall speed, +36/+40/+44 x, y, z) goes in a bin only when it
  * lands on the bin's own floor polygons (the floor under a point, 800CE550, keeps its polygon at

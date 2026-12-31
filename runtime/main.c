@@ -351,6 +351,9 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "soundboost")) g_cfg.soundboost = atoi(val);
     else if (!strcmp(key, "minedig")) g_cfg.minedig = atoi(val);
     else if (!strcmp(key, "bigmine")) g_cfg.bigmine = atoi(val);
+    else if (!strcmp(key, "animalcare")) g_cfg.animalcare = atoi(val);
+    else if (!strcmp(key, "oldage")) g_cfg.oldage = atoi(val);
+    else if (!strcmp(key, "slowcrops")) g_cfg.slowcrops = atoi(val);
     else if (!strcmp(key, "bestgoods")) g_cfg.bestgoods = atoi(val);
     else if (!strcmp(key, "debugmode")) g_cfg.debugmode = atoi(val);
     else if (!strcmp(key, "outfitshop")) g_cfg.outfitshop = atoi(val);
@@ -658,7 +661,7 @@ int main(int argc, char **argv) {
     g_cfg.scale = 3;
     g_cfg.aspect_4_3 = 1;
     g_cfg.vsync = 1;
-    g_cfg.bagstack = g_cfg.bigmine = g_cfg.bestgoods = 1;      /* the mod's three */
+    g_cfg.bagstack = g_cfg.bigmine = g_cfg.bestgoods = g_cfg.animalcare = g_cfg.slowcrops = 1;      /* the mod's (oldage: off) */
     g_cfg.allow_fast_forward = 1;
     g_cfg.autoslot = 1;
     g_cfg.artfix = 1;

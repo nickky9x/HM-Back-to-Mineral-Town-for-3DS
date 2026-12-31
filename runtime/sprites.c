@@ -263,6 +263,26 @@ static void coop_way(uint32_t rec, int32_t *tx, int32_t *tz) {
     else { *tx = COOP_PASS_X; *tz = target_old ? -600 : 500; }
 }
 
+/* an animal the bell calls takes the shortest way round (animalcare, path.c); one held up at the same place takes the
+ * game's own picks for a while; the way is not known yet, or none: straight for the goal, as below */
+static int shortest_way(CPU *c, uint32_t rec, uint32_t way, int n, uint32_t *to) {
+    static int32_t at_x[BELL_WALKERS], at_z[BELL_WALKERS];
+    static uint8_t held[BELL_WALKERS], game[BELL_WALKERS];
+    int32_t speed = (int32_t)c->r[21], calls = 0, x = (int32_t)MEM_R32(rec + 56), z = (int32_t)MEM_R32(rec + 64);
+    if (!g_cfg.animalcare || speed <= 0) return 0;
+    int32_t every = (MEM_R32(WALK_TOGGLE) == 1 ? 1080 : 720) / speed;
+    int pick = path_way(rec, speed, every, &calls);
+    if (pick < 0) return 0;
+    held[n] = x == at_x[n] && z == at_z[n] ? held[n] + 1 : 0;
+    at_x[n] = x;
+    at_z[n] = z;
+    if (held[n] >= 3) { held[n] = 0; game[n] = 3; }
+    if (game[n]) { game[n]--; *to = way; return 1; }
+    MEM_W16(rec + 46, (uint16_t)(every - calls));
+    *to = (uint32_t)pick << 16;
+    return 1;
+}
+
 /* the way to the target for walker i (0.. the sprites, then the bell's animals) */
 static uint32_t walk_toward(CPU *c, uint32_t rec, uint32_t way, int i) {
     int32_t speed = (int32_t)c->r[21];
@@ -323,6 +343,8 @@ uint32_t sprite_walk_way(CPU *c, uint32_t way) {
      * counters below, and the co-op player with that window would walk the sprites another way */
     if (g_view2_run || !(MEM_R32(rec + 52) & 0x2000u)) return way;
     int animal = bell_walker(rec);
+    uint32_t round_about;
+    if (animal >= 0 && shortest_way(c, rec, way, animal, &round_about)) return round_about;
     if (animal >= 0) return walk_toward(c, rec, way, SPRITE_COUNT + animal);
     if (!g_cfg.spritehire || rec < SPRITES || rec >= SPRITES + SPRITE_COUNT * SPRITE_SIZE
         || (rec - SPRITES) % SPRITE_SIZE) return way;

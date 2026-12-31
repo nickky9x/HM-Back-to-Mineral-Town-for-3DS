@@ -16,7 +16,11 @@
  * one), then straight through the door's box, with 0x04000000 set; it takes the straight way
  * (sprites.c, as a sprite at work) and does not stop on the way. Through the door it does not
  * land on the others: in the barn on the spot it left from, else (or taken) on the first free
- * spot of a grid away from the door. One that comes no nearer for BELL_TIMEOUT frames stays. */
+ * spot of a grid away from the door. One that comes no nearer for BELL_TIMEOUT frames stays.
+ *
+ * With animalcare (this mod's) the ones that hear come by the shortest way round what stands there (path.c), the
+ * faster the more they like the player (6 a frame is the game's walk, 18 its run), and do not stop to graze; the
+ * chickens hear it too (the game sends the bell to the cows and sheep alone: its table has nothing for a chicken). */
 #include "psx.h"
 #include "psx_recomp.h"
 #include <stdint.h>
@@ -36,15 +40,32 @@
 #define GRID_STEP 300
 #define FRONT_NEAR 100
 #define SPOT_NEAR 200
+#define HENS 0x800742ECu
+#define HEN_SIZE 180u
+#define HEN_COUNT 10u
+#define HEN 265
+#define WALKERS_N BELL_WALKERS   /* the cows and sheep, then the chickens */
+#define HEARTS 22u
+#define ACTION 38u
+#define WALK 18u                 /* the action of walking about */
+#define HEN_ACTION 0x800E2824u   /* gives a chicken an action */
+#define RANDOM 0x80012A34u
+#define CARRIED 0x20000u         /* in the player's arms */
+#define CLOSE 700
+#define CLOSE_WAIT 90
+#define BELL_AT 0x80071B00u      /* where the player stands, what the cows take for their goal */
+#define SLOWEST 9u
+#define FASTEST 20u
 
-enum { NOT_LED, TO_FRONT, THROUGH };
-static int led[ANIMAL_COUNT];               /* led to the door by the bell (to its front, then through) */
-static uint64_t led_since[ANIMAL_COUNT];    /* ... nearer to its goal since */
-static int32_t best_left[ANIMAL_COUNT];
+enum { NOT_LED, TO_FRONT, THROUGH, CALLED };
+static int led[WALKERS_N];               /* led to the door by the bell (to its front, then through) */
+static uint64_t led_since[WALKERS_N];    /* ... nearer to its goal since */
+static int32_t best_left[WALKERS_N];
 static int had_spot[ANIMAL_COUNT];          /* where each left the barn from */
 static int32_t spot_x[ANIMAL_COUNT], spot_z[ANIMAL_COUNT];
 
 static int index_of(uint32_t a) {
+    if (a - HENS < HEN_SIZE * HEN_COUNT) return (a - HENS) % HEN_SIZE ? -1 : (int)(ANIMAL_COUNT + (a - HENS) / HEN_SIZE);
     uint32_t o = a - ANIMALS;
     if (o >= ANIMAL_SIZE * ANIMAL_COUNT || o % ANIMAL_SIZE) return -1;
     return (int)(o / ANIMAL_SIZE);
@@ -69,8 +90,10 @@ static int front_of_door(int32_t *x, int32_t *z) {
     return 1;
 }
 
+static void bell_called(int i, uint32_t a);
+
 static int herding(uint32_t a) {
-    if (!g_cfg.bellherd || g_view2_run) return 0;
+    if (!g_cfg.bellherd || g_view2_run || index_of(a) >= (int)ANIMAL_COUNT) return 0;
     int kind = (int16_t)MEM_R16(AREA_KIND);
     if (kind != FARM_KIND && kind != BARN_KIND) return 0;
     if ((int16_t)MEM_R16(a + 48) != kind || MEM_R16(a + 178)) return 0;
@@ -84,13 +107,57 @@ uint32_t bell_heard(CPU *c, uint32_t roll) {
     return c->r[3] - 1;
 }
 
+/* one that heard comes to where the player rang it */
+static void bell_called(int i, uint32_t a) {
+    if (!g_cfg.animalcare || g_view2_run) return;
+    led[i] = CALLED;
+    led_since[i] = frame_count();
+    best_left[i] = INT32_MAX;
+    path_to(a, (int32_t)MEM_R32(a + 88), (int32_t)MEM_R32(a + 96));
+}
+
+/* the bell rings (800D2764 with a0 = 0): the grown chickens where the player is, by the roll of the cows */
+void bell_rung(CPU *c) {
+    if (c->r[4] != 0 || !g_cfg.animalcare || g_view2_run) return;
+    for (uint32_t i = 0; i < HEN_COUNT; i++) {
+        uint32_t a = HENS + i * HEN_SIZE;
+        if (MEM_R16(a) != HEN || MEM_R16(a + 48) != MEM_R16(AREA_KIND) || (MEM_R32(a + 52) & CARRIED)) continue;
+        if ((int32_t)between_call(c, RANDOM, 200, 0) >= (int16_t)MEM_R16(a + HEARTS)) continue;
+        for (uint32_t k = 0; k < 16; k += 4) MEM_W32(a + 88 + k, MEM_R32(BELL_AT + k));
+        MEM_W32(a + 52, MEM_R32(a + 52) | WALKING_TO);
+        between_call(c, HEN_ACTION, a, WALK);
+        bell_called((int)(ANIMAL_COUNT + i), a);
+    }
+}
+
+static int coming(uint32_t a) {
+    int i = index_of(a);
+    if (i < 0 || !led[i] || g_view2_run || !g_cfg.animalcare) return 0;
+    return (MEM_R32(a + 52) & WALKING_TO) != 0;
+}
+
+/* a walk (800D12B8: a0 who, a1 how fast) */
+void bell_speed(CPU *c) {
+    uint32_t a = c->r[4];
+    if (!coming(a)) return;
+    int32_t hearts = (int16_t)MEM_R16(a + HEARTS);
+    uint32_t v = SLOWEST + (FASTEST - SLOWEST) * (uint32_t)(hearts < 0 ? 0 : hearts > 255 ? 255 : hearts) / 255u;
+    if (v > c->r[5]) c->r[5] = v;
+}
+
+/* what it does next, drawn from 9 while it walks to a goal (800DF460 the cows', 800E1030 the sheep's, 800E2B7C the
+ * chickens'; s0 it): 1 to 3 are to stand, to graze, to lie down, else it walks */
+uint32_t bell_no_rest(CPU *c, uint32_t draw) { return coming(c->r[16]) ? 5u : draw; }
+
 /* the goal just taken (800E16E4 / 800DFB0C, s0 the animal): the door instead */
 void bell_sent(CPU *c) {
     uint32_t a = c->r[16];
     int i = index_of(a);
-    if (i < 0 || !herding(a)) return;
     int32_t x, z;
+    if (i < 0) return;
+    if (!herding(a)) { bell_called(i, a); return; }
     if (!front_of_door(&x, &z)) return;
+    if (g_cfg.animalcare) path_to(a, x, z);
     MEM_W32(a + 88, (uint32_t)x);
     MEM_W32(a + 96, (uint32_t)z);
     MEM_W32(a + 52, MEM_R32(a + 52) | MAY_PASS);
@@ -114,11 +181,13 @@ uint32_t bell_keep_going(CPU *c, uint32_t near) {
     int32_t gx = (int32_t)MEM_R32(a + 88) - (int32_t)MEM_R32(a + 56), gz = (int32_t)MEM_R32(a + 96) - (int32_t)MEM_R32(a + 64);
     int32_t left = (gx < 0 ? -gx : gx) + (gz < 0 ? -gz : gz);
     if (left < best_left[i] - PROGRESS) { best_left[i] = left; led_since[i] = frame_count(); }
+    if (led[i] == CALLED && left < CLOSE && frame_count() > led_since[i] + CLOSE_WAIT) led_since[i] = 0;   /* near him, and others there */
     if (frame_count() > led_since[i] + BELL_TIMEOUT) {       /* held up: stays where it is */
         led[i] = 0;
         MEM_W32(a + 52, MEM_R32(a + 52) & ~(WALKING_TO | MAY_PASS));
         return near;
     }
+    if (led[i] == CALLED) return near;
     /* the animal's frame clears 0x04000000 each time (800E0E38, the sheep's 800DF240); a push sets
      * it again before the step, and so does this (the step asks the doors after it) */
     MEM_W32(a + 52, MEM_R32(a + 52) | MAY_PASS);
@@ -139,7 +208,7 @@ uint32_t bell_keep_going(CPU *c, uint32_t near) {
  * as a sprite at work does (the game's own picks wander round about) */
 int bell_walker(uint32_t rec) {
     int i = index_of(rec);
-    if (i < 0 || !g_cfg.bellherd || g_view2_run || !led[i]) return -1;
+    if (i < 0 || g_view2_run || !led[i]) return -1;
     return i;
 }
 

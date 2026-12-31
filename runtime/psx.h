@@ -339,6 +339,9 @@ typedef struct {
     int  soundboost;            /* 3DS: the sound louder, 1 = as the game makes it, up to 4 times (3ds/audio_3ds.c) */
     int  easyfish;              /* fishing: a sound at the bite, a longer moment to reel in, shorter waits, half the junk (fixes.c) */
     int  bigmine;               /* Friends of Mineral Town's mines: 255 floors (mine.c), the cursed tools (curse.c), the jewels, the Teleport Stone, Elli Leaves */
+    int  animalcare;            /* brushing counts, the bell calls all by the shortest way (animals.c, bell.c, path.c) */
+    int  oldage;                /* the animals die of age, as the game meant (animals.c) */
+    int  slowcrops;             /* walking through crops and weeds is slower (fixes.c) */
     int  bestgoods;             /* the animals' P and X products, their dishes and pictures (products.c, newitems.c) */
     int  debugmode;             /* testing: the page of shortcuts */
     int  minedig;               /* the mine's edges and the squares around the way down can give ore (fixes.c) */

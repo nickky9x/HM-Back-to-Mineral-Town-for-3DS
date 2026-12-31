@@ -82,9 +82,12 @@ static Patch comfort[] = {
     P(randomnames, randomnames, 1, 0, 0),
 };
 static Patch rules[] = {
-    P(bagstack, bagstack, 1, 1, 1),                 /* this mod's three */
+    P(bagstack, bagstack, 1, 1, 1),                 /* this mod's */
     P(bigmine, bigmine, 1, 1, 1),
     P(bestgoods, bestgoods, 1, 1, 1),
+    P(animalcare, animalcare, 1, 0, 0),
+    P(oldage, oldage, 1, 0, 0),
+    P(slowcrops, slowcrops, 1, 0, 0),
     P(pileamount, pileamount, 1, 0, 0),
     P(shipopen, shipopen, 1, 0, 0),
     P(bulkfood, bulkfood, 1, 0, 0),

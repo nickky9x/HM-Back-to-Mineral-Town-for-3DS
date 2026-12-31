@@ -565,7 +565,7 @@ MODULE_SITE_HOOKS = {
     # open the whole game's things (runtime/p2.c)
     # the summary page's farm score (800FB908): v0 is the sum just before it is stored at
     # 800FBDF0; the Power Berries and the Mystic Berry are added (runtime/fixes.c)
-    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); p2_tick_end();',
+    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); p2_tick_end();',
                 0x800FBDEC: 'R[2] = farm_score_berries(R[2]);',
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)
@@ -855,6 +855,20 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
     0x800E16E4: 'bell_sent(c);', 0x800DFB0C: 'bell_sent(c);',
     0x800D1D90: 'R[2] = bell_keep_going(c, R[2]);',
     0x800D2CCC: 'bell_through(c);', 0x800D2D0C: 'bell_through(c);'})
+# ... and with animalcare all the animals come by the shortest way (bell.c, path.c): the bell rung (800D2764), a walk's
+# speed (800D12B8), what an animal does next (after the draw), the farm's frame (path_tick, with the bin's below). The
+# brushing and the old age (runtime/animals.c): the nights (800DEB00, 800E06E0, 800E21E4), their caller (800CECB0) and
+# the morning's question (800CFAD0). Walking through the crops slower (slowcrops, runtime/fixes.c)
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'bell_rung(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D12B8] = 'bell_speed(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800CECB0] = 'animals_night();'
+MODULE_SITE_HOOKS['GF_FARM'].update({
+    0x800DF460: 'R[3] = bell_no_rest(c, R[3]);', 0x800E1030: 'R[3] = bell_no_rest(c, R[3]);', 0x800E2B7C: 'R[3] = bell_no_rest(c, R[3]);',
+    0x800DEC2C: 'animal_brushed(R[16]);', 0x800E0848: 'animal_brushed(R[16]);',
+    0x800DED7C: 'R[3] = animal_age(c, R[16], R[3], 0);', 0x800DEDCC: 'R[2] = animal_age(c, R[16], R[2], 1);',
+    0x800E0998: 'R[3] = animal_age(c, R[16], R[3], 0);', 0x800E09E8: 'R[2] = animal_age(c, R[16], R[2], 1);',
+    0x800E2518: 'R[3] = animal_age(c, R[16], R[3], 1);', 0x800CFAE0: 'R[3] = animal_of_age(R[3]);',
+    0x800CABD8: 'crop_walk_slow(c);'})
 # The jukebox (F7, runtime/jukebox.c; a site hook runs after its instruction): the farm's music
 # just picked by 800BCB5C (v0, back at 800BC888 in 800BC868)
 MODULE_SITE_HOOKS['GF_FARM'][0x800BC88C] = 'R[2] = jukebox_song(R[2]);'

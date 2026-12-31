@@ -326,7 +326,18 @@ uint32_t bell_heard(CPU *c, uint32_t roll);      /* bell.c: the bell herds the a
 void bell_sent(CPU *c);
 uint32_t bell_keep_going(CPU *c, uint32_t near);
 void bell_through(CPU *c);
-#define BELL_WALKERS 20
+void bell_rung(CPU *c);                          /* ... animalcare: the ones that hear come to the player, by path.c */
+void bell_speed(CPU *c);
+uint32_t bell_no_rest(CPU *c, uint32_t draw);
+void path_to(uint32_t rec, int32_t x, int32_t z);
+void path_tick(CPU *c);
+int path_way(uint32_t rec, int32_t speed, int32_t every, int32_t *calls);
+void animal_brushed(uint32_t a);                 /* animals.c: brushing and old age */
+uint32_t animal_age(CPU *c, uint32_t a, uint32_t age, int last);
+uint32_t animal_of_age(uint32_t flag);
+void animals_night(void);
+void crop_walk_slow(CPU *c);                     /* fixes.c: slowcrops */
+#define BELL_WALKERS 30                          /* the 20 cows and sheep, the 10 chickens */
 void animal_marks(CPU *c);                       /* marks.c: the cares left over the animals */
 void horse_talked(CPU *c);                       /* marks.c: the day the horse was talked to */
 void mail_mark(CPU *c);                          /* marks.c: an envelope over the mailbox */
