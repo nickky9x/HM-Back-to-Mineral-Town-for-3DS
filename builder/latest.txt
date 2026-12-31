@@ -1,4 +1,4 @@
-2.0
-Field levels: from the second year Gotz makes the field better, and crops sell for more
-New autumn crops: adzuki beans, chili peppers and the sunsweet flower
-Hold a hoe and talk to Gotz (field) or Jeff (seeds)
+2.1
+Giant crops, stone fences and a shed for stone, a notebook for the Harvest Sprites
+The horse carries a bag (ZR), a Mystrile bell sends the animals out and in
+New pictures for every grade of the animals' products

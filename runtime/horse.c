@@ -41,6 +41,7 @@
 
 static int free_now(void) { return g_cfg.horsefree && !g_view2_run && MEM_R16(HORSE) == GROWN; }
 static int riding(void) { return (MEM_R32(FLAGS) & RIDING) != 0; }
+int horse_ridden(void) { return free_now() && riding(); }
 static int open_air(int area) { return area >= 0 && area < 80; }
 
 static void call(CPU *c, uint32_t f, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
@@ -193,16 +194,11 @@ int horse_by(void) {
 
 /* the farm's frame */
 void horse_tick(CPU *c) {
-    static int scene, was_on, was_up, own;           /* own: he got on by himself, not put there by a scene (the race) */
+    static int scene, was_up, own;           /* own: he got on by himself, not put there by a scene (the race) */
     horse_box_tick();
     if (!riding()) own = 0;
     else if (!own && !was_up && !((MEM_R32(MENU_FLAGS) & MENU_ON) && (MEM_R32(FLAGS) & LED))) own = 1;
     was_up = riding();
-    if (free_now()) {
-        int on = riding();
-        if (was_on && !on && MEM_R16(AREA_KIND) == FARM && !MEM_R32(AREA_STEP)) horse_box_at_bin(c);
-        was_on = on;
-    }
     if (free_now() && !MEM_R32(AREA_STEP)) move(c);
     if (g_view2_run || MEM_R16(HORSE) != GROWN || !own || MEM_R32(AREA_STEP)) { scene = 0; return; }
     int kind = MEM_R16(AREA_KIND), here = open_air((int)MEM_R32(AREA));

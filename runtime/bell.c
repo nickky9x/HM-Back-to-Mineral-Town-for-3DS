@@ -21,8 +21,8 @@
  * With animalcare (this mod's) all of them hear it and go by the shortest way round what stands there (path.c), the
  * faster the more they like the player (6 a frame is the game's walk, 18 its run), and do not stop to graze; the
  * chickens hear it too (the game sends the bell to the cows and sheep alone: its table has nothing for a chicken), for
- * the coop's door. Rung on the farm with none outside, they all come out. L with the bell in the hand calls to the
- * player instead those who are where he is. */
+ * the coop's door. Rung on the farm with none outside, they all come out. That is the Mystrile bell's with the button that
+ * whistles for the horse; ringing either bell calls to the player those who are where he is. */
 #include "psx.h"
 #include "psx_recomp.h"
 #include <stdint.h>
@@ -197,18 +197,25 @@ static void bell_called(int i, uint32_t a) {
     path_to(a, (int32_t)MEM_R32(a + 88), (int32_t)MEM_R32(a + 96));
 }
 
-/* 800D2764: a0 0 the bell rings, 1 the whistle for the dog (L), 2 the horse's (ZL). With animalcare the bell sends them
- * in or out, the chickens too, and L with the bell in the hand calls all who are where the player is */
+/* 800D2764: a0 0 the bell rings, 1 the whistle for the dog (L), 2 the horse's (ZL). With animalcare the bell calls all who
+ * are where the player is, the chickens too; with the Mystrile bell equipped 2 is a ring that sends them in or out */
+static int herd_ring;
+uint32_t bell_what(uint32_t what) {
+    if (!g_cfg.animalcare || g_view2_run) return what;
+    herd_ring = what == 2 && MEM_R16(TOOL_HAND) == NEW_ITEM + ITEM_MYSTRILE_BELL && !MEM_R16(0x80071A8Au);
+    return herd_ring ? 0 : what;
+}
+/* 800C73FC (a1 the tool's place): the Mystrile bell is rung as the bell */
+uint32_t bell_tool(uint32_t place) {
+    if (MEM_R16(place) != NEW_ITEM + ITEM_MYSTRILE_BELL) return place;
+    MEM_W16(0x8001C5B0u, BELL);
+    return 0x8001C5B0u;
+}
 void bell_rung(CPU *c) {
     uint32_t what = c->r[4], here = MEM_R16(AREA_KIND);
-    if (!g_cfg.animalcare || g_view2_run || what > 1) return;
-    calling = what == 1;
-    if (calling && MEM_R16(TOOL_HAND) != BELL) return;
+    if (!g_cfg.animalcare || g_view2_run || what) return;
+    calling = !herd_ring;
     if (!calling && here == FARM_KIND) { call_out(); if (coming_out) return; }
-    if (calling) for (uint32_t i = 0; i < ANIMAL_COUNT; i++) {       /* (the bell itself asks these after this) */
-        uint32_t a = record((int)i);
-        if (MEM_R16(a) && MEM_R16(a + 48) == here) between_call(c, MEM_R32(a + 52) & A_SHEEP ? SHEEP_ASKED : COW_ASKED, a, BELL_EVENT);
-    }
     for (uint32_t i = ANIMAL_COUNT; i < (uint32_t)WALKERS_N; i++) {
         uint32_t a = record((int)i);
         if (MEM_R16(a) != HEN || MEM_R16(a + 48) != here || (MEM_R32(a + 52) & CARRIED)) continue;
@@ -354,4 +361,14 @@ void bell_through(CPU *c) {
         MEM_W32(a + 64, (uint32_t)sz);
         return;
     }
+}
+
+/* all of them out to the farm, or home, at once (sprites.c): how many went */
+int bell_send_all(int out) {
+    int n = 0;
+    for (int i = 0; i < WALKERS_N; i++) {
+        int home = i < (int)ANIMAL_COUNT ? BARN_KIND : COOP_KIND, at = may_go(i);
+        if (at == (out ? home : FARM_KIND)) n += pass(i, out ? FARM_KIND : home);
+    }
+    return n;
 }

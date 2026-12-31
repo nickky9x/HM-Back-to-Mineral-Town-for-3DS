@@ -155,6 +155,7 @@ static uint32_t more_addr(uint32_t a) {
 
 /* the places given to the menu (800F7A04's a0 = 64) */
 uint32_t fridge_menu_places(uint32_t n) {
+    if (shed_menu()) return 8;
     if (basket_menu()) return basket_places();                    /* (shipbin.c: one page, the horse's two) */
     if (g_view2_run || !big() || MEM_R32(MENU_KIND) != KIND_FRIDGE) return n;
     return 2u * FRIDGE_PLACES;

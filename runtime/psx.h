@@ -342,6 +342,7 @@ typedef struct {
     int  animalcare;            /* brushing counts, the bell calls all by the shortest way (animals.c, bell.c, path.c) */
     int  oldage;                /* the animals die of age, as the game meant (animals.c) */
     int  minefinds;             /* pitfalls, chests and more to dig up in the mines (mine.c) */
+    int  stoneshed;             /* the shed keeps stone, posts of it, buildings that take it (shed.c) */
     int  soscrops;              /* the field's levels and the new crops (crops.c) */
     int  sprinkler;             /* sprinklers made and working (sprinkler.c) */
     int  horsefree;             /* riding off the farm (horse.c) */

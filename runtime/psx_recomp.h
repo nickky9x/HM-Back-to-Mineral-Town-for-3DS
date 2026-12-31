@@ -341,9 +341,6 @@ void crops_forget(void);
 uint32_t crop_looks(uint32_t id);
 uint32_t crop_seeds(uint32_t tool);
 uint32_t crop_picture(uint32_t n);
-int  field_level(void);
-void crops_shipped(int id, int n);
-void crops_paid(void);
 void crops_talk_start(uint32_t villager, uint32_t player);
 void crops_text_loaded(void);
 void crops_text_tick(CPU *c);
@@ -356,8 +353,18 @@ void sprinkler_text_loaded(void);
 void sprinkler_text_tick(CPU *c);
 void sprinkler_menu_answered(uint32_t answer);
 void horse_look(void);
-#define HORSE_BOX 0x8001D180u                    /* horsebox.c: 16 places of 6 bytes, then its mark (the game's instructions, which nothing reads) */
-#define HORSE_PLACES 16u
+#define HORSE_BOX 0x8001D180u                    /* horsebox.c: 8 places of 6 bytes, 1 the bigger bag, its mark (the game's instructions, which nothing reads) */
+#define HORSE_PLACES 8u
+#define HORSE_BIG (HORSE_BOX + 48u)
+#define HAD_BASKET (HORSE_BOX + 50u)     /* he has carried a basket once */
+int horse_bag_places(void);
+void horse_bag_take(int16_t item, uint16_t more, int n);
+void horse_talk_start(uint32_t villager, uint32_t player);
+void horse_text_loaded(void);
+void horse_menu_answered(uint32_t answer);
+int horse_ridden(void);
+int bag_button(CPU *c);
+int horse_takes_basket(CPU *c);
 void horse_fresh(void);
 void horse_box_tick(void);
 void horse_box_ours(void);
@@ -465,7 +472,8 @@ enum { ITEM_ELLI_LEAVES, ITEM_BLACK_GRASS, ITEM_MYTHIC_STONE, ITEM_TELEPORT_STON
        ITEM_PINK_DIAMOND, ITEM_ALEXANDRITE, ITEM_DIAMOND, ITEM_EMERALD, ITEM_RUBY, ITEM_TOPAZ, ITEM_PERIDOT, ITEM_FLUORITE, ITEM_AGATE, ITEM_AMETHYST,
        ITEM_SAND_ROSE, ITEM_MOON_STONE,
        ITEM_EGG_P, ITEM_EGG_X, ITEM_MAYO_P, ITEM_MAYO_X, ITEM_MILK_P, ITEM_MILK_X, ITEM_CHEESE_P, ITEM_CHEESE_X, ITEM_WOOL_P, ITEM_WOOL_X, ITEM_YARN_P, ITEM_YARN_X, ITEM_SPRINKLER_1, ITEM_SPRINKLER_2, ITEM_SPRINKLER_3, ITEM_PIRATE_TREASURE, ITEM_FISH_FOSSIL,
-       ITEM_ADZUKI_SEEDS, ITEM_CHILI_SEEDS, ITEM_SUNSWEET_SEEDS, ITEM_ADZUKI, ITEM_CHILI, ITEM_SUNSWEET, NEW_ITEMS };
+       ITEM_ADZUKI_SEEDS, ITEM_CHILI_SEEDS, ITEM_SUNSWEET_SEEDS, ITEM_ADZUKI, ITEM_CHILI, ITEM_SUNSWEET,
+       ITEM_STONE_POST, ITEM_BROKEN_POST, ITEM_GIANT, ITEM_MYSTRILE_BELL, ITEM_HORSE_BAG, NEW_ITEMS };
 /* the animals' products of the two best grades (products.c) */
 #define PRIZE_HOURS 600
 uint32_t product_like(uint32_t item);      /* the golden one it is like; any other item: itself */
@@ -519,8 +527,65 @@ void new_items_renumber(void);
 /* the mines of 255 floors and what comes with them (mine.c) */
 enum { TELEPORT_SPRING_MINE = 15, TELEPORT_LAKE_MINE = 16, TELEPORT_PLACES = 17 };
 enum { DEBUG_FULL = 1, DEBUG_JEWELS, DEBUG_STONES, DEBUG_SPRING, DEBUG_LAKE, DEBUG_FLOOR_1, DEBUG_FLOOR_10, DEBUG_FLOOR_50, DEBUG_SPECIAL, DEBUG_SEASON, DEBUG_FORGET, DEBUG_REST, DEBUG_HOUSE, DEBUG_FOOD, DEBUG_BLESS, DEBUG_PRIZE, DEBUG_GOODS, DEBUG_BASKET, DEBUG_ANIMALS, DEBUG_READY, DEBUG_NO_ANIMALS,
-       DEBUG_LUCKY = 1 << 8, DEBUG_FREE = 1 << 9, DEBUG_LADDERS = 1 << 10, DEBUG_TELEPORT = 1 << 11 };     /* from 1 << 8: on or off */
+       DEBUG_GIANT, DEBUG_CART, DEBUG_RIPE, DEBUG_SHED, DEBUG_STORM, DEBUG_HORSE, DEBUG_BAG, DEBUG_BELL, DEBUG_ORES, DEBUG_GREG, DEBUG_PIT, DEBUG_FINDS, DEBUG_SPRITES, DEBUG_SKILL, DEBUG_TEA, DEBUG_WEATHER, DEBUG_FIELD, DEBUG_DAY,
+       DEBUG_LUCKY = 1 << 8, DEBUG_FREE = 1 << 9, DEBUG_LADDERS = 1 << 10, DEBUG_TELEPORT = 1 << 11, DEBUG_SURE = 1 << 12 };     /* from 1 << 8: on or off */
+/* what mine.c keeps on the card for the others: halfwords in its S (0x8001C400) */
+#define KEPT_GIANT 0x8001C422u           /* 1 + the day a giant crop was first there (giant.c) */
+#define KEPT_BELL 0x8001C424u            /* 1 + the day the Mystrile bell is ready (villagers.c) */
+#define KEPT_GIANTS 0x8001C426u          /* how many were sold */
+#define KEPT_STONE 0x8001C428u           /* in the shed (shed.c) */
+#define KEPT_TEA 0x8001C42Au             /* 1 + the year of the spring the sprites had their tea with all (sprites.c) */
+int item_dots(int id, uint8_t *whole, uint16_t *pal);
+int mine_tool_there(int id);
+int mine_free_of_rules(void);
+int mine_sure(void);
+void sprite_debug(int what);
+#define KEPT_CREW 0x8001C42Cu            /* a bit a sprite: it clears the field (sprites.c) */
+typedef struct { int which, friendship, ready, skill[3], job, days; } SpriteLine;      /* job 0 none, 1 harvest, 2 water, 3 animals, 4 clear */
+SpriteLine sprite_line(int i);
+int sprite_days_price(int days);
+void sprite_board_job(int i, int job);
+void sprite_board_hire(const uint8_t *job, int days);
+void sprite_tick(CPU *c);
+int sprite_harvests(CPU *c);
+void sprite_waters(CPU *c);
+int sprite_picks(CPU *c);
+void sprite_ships(CPU *c);
+int bell_send_all(int out);
+void sprite_book_draw(CPU *c);
+int sprite_book_press(CPU *c);
+void ui_sprites_open(void);
+int crop_product(int id, int *ripe);
+void giant_before(void);
+void giant_night(void);
+void giant_tick(CPU *c);
+void giant_draw(CPU *c, uint32_t field);
+void giant_script(void);
+void giant_text_loaded(void);
+int giant_debug(int what);
+int own_picture_sized(uint32_t rec, uint32_t data, const uint8_t *from, int w, int h, const uint16_t *pal, int x, int y, int pal_y);
+int shed_open(CPU *c);
+int shed_menu(void);
+int shed_number(CPU *c);
+void shed_menu_open(CPU *c);
+int shed_hammer(CPU *c);
+void shed_rot(CPU *c);
+void shed_add(int n);
+uint32_t shed_enough(uint32_t lumber);
+void shed_paid(uint32_t work);
+void shed_prices(void);
+int build_work_offered(void);
+int shed_stone(int work);
+int shed_wood(int work);
+void shed_debug(int what);
+void people_talk_start(uint32_t villager, uint32_t player);
+void people_text_loaded(void);
+void people_menu_answered(uint32_t answer);
+void people_debug(int what);
+uint32_t bell_tool(uint32_t place);
+uint32_t bell_what(uint32_t what);
 void mine_reset(void);
+void mine_says(const char *s);
 void mine_down(void);
 void mine_built(void);
 void mine_draw(CPU *c);

@@ -70,20 +70,27 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 ![The basket opened as a box of 8 slots, up to 9 in each](docs/images/basket.png)
 
 - **Stackable rucksack:** up to 9 of a kind in each slot.
-- **A basket that is a box:** 8 slots of 9. Throw things in, press X to open it, carry it to the shipping bin.
+- **A basket that is a box:** 8 slots of 9. Throw things in, press ZR to open it, carry it to the shipping bin.
 - **The horse goes along:** ride to town, the beach and the mountains. At a door you get off and he waits; ZL calls him,
   and with more hearts he hears it more surely and comes faster.
-  He has two baskets, 8 slots of 9 each: X beside him opens them. Get off by a shipping bin and it is all shipped.
-- **Field levels,** as in Story of Seasons: Friends of Mineral Town. With a hoe at hand, ask Gotz: level 2 from the second
-  year (20,000 G), then 3 (50,000 G), 4 (100,000 G) and 5 (300,000 G), one more each year. Your crops get 1 to 5 stars, more
-  with a better field, and each star over the first is 10% more when Zack pays.
-- **Three new autumn crops** of the same game: adzuki beans, chili peppers and the sunsweet flower. Jeff sells the seeds in
+  His bag has 4 slots of 9: ZR beside him or on his back opens it, and on his back by a shipping bin ZR shows bag and bin
+  together. Once you have had a basket, Jeff sells a bag of 8 slots (5,000 G). The basket fits in the bag, with what is in it.
+- **Giant crops,** as in Harvest Moon DS: four ripe vegetables of a kind in a square may, once in a while, grow into one.
+  Thomas and Zack fetch it with a horse and cart the morning after next and pay ten times its price.
+- **Stone:** the wood shed keeps lumber and stone, 999 of each. Stone fences do not rot (a hurricane or a blizzard may break a
+  post), and Gotz's buildings take less lumber and some stone.
+- **Harvest Sprites:** the green notebook on their table shows on the bottom screen who can work, how good they are at each
+  job and what they do; hire them for 7, 14 or 30 days. They can clear the field too, get better the more they work, and put
+  the animals' products through your makers before they ship them.
+- **Two bells:** any bell calls the animals to you (Y). Saibara makes a Mystrile bell (1 Mystrile, 5,000 G, 3 days): with it
+  equipped, ZL sends them all out or in.
+- **Three new autumn crops** of Story of Seasons: Friends of Mineral Town: adzuki beans, chili peppers and the sunsweet flower. Jeff sells the seeds in
   Autumn; talk to him with a hoe at hand.
-- **Surprises in the mines:** a pitfall here and there drops you 1 to 5 floors, a floor in twenty has a treasure chest
+- **Surprises in the mines:** a pitfall on some floors drops you 1 to 5 floors and costs stamina, a floor in twenty has a treasure chest
   (press A in front of it), and the hoe brings up junk, a bit of ore and, very seldom, the Fossil of Fish (5,000 G) or
   the Pirate Treasure (10,000 G).
 - **Sprinklers:** 3 by 3, 5 by 5 and 7 by 7 squares, watered every morning, in the field and the greenhouse. Talk to
-  Saibara with the watering can at hand; he asks for 3 copper, silver or gold ore and 2,000, 5,000 or 10,000 G.
+  Saibara with the watering can at hand; he asks for 3 copper, silver or gold ore, 1 Adamantite, 1 Orichalcum and 5,000, 10,000 or 20,000 G.
 - **Two tools at once,** on Y and X.
 - **Everything on the bottom screen:** tools and rucksack, town map with everyone's face, animals and what they need,
   fields, villagers and their tastes, the days ahead, save states.
@@ -102,13 +109,14 @@ effect the next time the game starts, the others at once.
 | **Stackable Inventory** | Rucksack 9 per slot, basket 8 slots of 9 | As the original. Unstack the rucksack and empty the basket first: it won't turn off before, so nothing is lost |
 | **FoMT Mine System** | 255 floors, cursed/blessed/Mythic tools, jewels, gems, Teleport Stone, Black Grass, Elli Leaves | The original mines. Your special tools work as plain ones, gems and stone rest. All of it stays in your save |
 | **FoMT Animal Products** | P and X grades, X dishes, new pictures | Animals give up to golden. What you have stays |
-| **FoMT Animal Care** | Brushing gives hearts. The bell (Y) sends the animals where you are in or out by the shortest way, chickens too, faster with more hearts; rung on the farm with none outside, all come out. L with the bell in hand calls them to you | As on the disc |
+| **FoMT Animal Care** | Brushing gives hearts. The bell (Y) calls the animals to you by the shortest way, chickens too, faster with more hearts. With the Mystrile bell ZL sends them in or out | As on the disc |
 | **FoMT Old Age** (off at first) | Chickens can die of old age from 3 years, cows and sheep from 5 | They stay as they are |
 | **Slow in Crops** | Slower through crops (60%) and weeds (75%), with walking through crops on | Full speed |
-| **Horse Goes Along** | Ride him in every open-air area, two baskets on his back. Left out, he is in the stable the next morning | He stays on the farm. What is in the baskets is kept |
+| **Horse Goes Along** | Ride him in every open-air area, a bag on his back. Left out, he is in the stable the next morning | He stays on the farm. What is in the bag is kept |
 | **Sprinklers** | Saibara makes them, and they water every morning | He makes none, and those you have stand still |
 | **Mine Surprises** | Pitfalls, chests, junk and rare finds (with the FoMT Mine System) | As in 1.0 |
-| **SoS Crops** | Field levels, stars, and Jeff has the new seeds | Crops sell as on the disc, no new seeds. What is planted still grows |
+| **SoS Crops** | Jeff has the new seeds, and crops may grow giant | No new seeds, no giants. What is planted still grows |
+| **Stone Shed** | Stone in the shed, stone fences, buildings of lumber and stone | Lumber alone, as on the disc. Your stone is kept |
 
 There is also a **Debug mode**, last in the list, to try everything at once. It asks for a code. You know the one.
 

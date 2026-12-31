@@ -1,5 +1,4 @@
-/* The fields and the crops of Story of Seasons: Friends of Mineral Town (soscrops): the field's levels, and three autumn
- * crops the game never had, the adzuki bean, the chili pepper and the sunsweet flower.
+/* Crops of Story of Seasons: Friends of Mineral Town (soscrops): three autumn crops the game never had, the adzuki bean, the chili pepper and the sunsweet flower.
  *
  * A crop is its seeds' thing (newitems.c; the number a square of the field keeps) with a row of the table of crops: 8
  * halfwords, the season, the stage it is ripe at, the one it goes back to when picked (-1 none), the days of up to four
@@ -7,10 +6,7 @@
  * put where nothing reads, and everything of the game that asks it, the growing, the sprites, the picking, does the rest.
  * What the game does not know is their picture: they are drawn as another plant of the season, from a copy of its record
  * whose colours are ours.
- *
- * The level of the field, from 1 to 5, bought of Gotz from the second year on, says how many stars a crop may have; each
- * star over the first is a tenth of its price more. The stars are drawn when Zack pays (800F3D88), for the crops that went into
- * the bin since the last time. */
+ * (The giant ones: giant.c.) */
 #include "psx.h"
 #include "psx_recomp.h"
 #include "gpu.h"
@@ -124,66 +120,23 @@ uint32_t crop_picture(uint32_t n) {
     return COPY_N + (uint32_t)k;
 }
 
-/* ------------------------------------------------------------------ the stars */
-#define PRICES_YEAR 0x80070CF0u          /* halfwords: year, season */
-#define LEVEL 0x8001C422u                /* in what mine.c keeps on the card: the field's level less one, */
-#define SHIPPED 0x8001C424u              /* and 17 bytes: the crops in the bin since Zack paid last */
-#define CROPS 17
-#define SHIP_GOLD 0x800711F8u
-#define ITEM_VALUE 0x800D603Cu
-#define RANDOM 0x80012A34u
-#define PAID_FLAG 160
-static const uint8_t ODDS[5][5] = {      /* of 100, by the field's level: 1 star to 5 */
-    { 85, 15, 0, 0, 0 }, { 45, 40, 15, 0, 0 }, { 20, 30, 35, 15, 0 }, { 10, 15, 25, 30, 20 }, { 0, 5, 15, 30, 50 },
-};
-static void say(const char *s) {
-    LOGI("%s", s);
-#ifdef __3DS__
-    ui_said(s);
-#endif
-}
-static int level(void) { int l = MEM_R16(LEVEL); return l > 4 ? 0 : l; }
-int field_level(void) { return level() + 1; }
-static int crop_of(int id) { return id >= 65 && id < 80 ? id - 65 : id == (int)NEW_ITEM + ITEM_ADZUKI ? 15 : id == (int)NEW_ITEM + ITEM_CHILI ? 16 : -1; }
-/* so many of a thing went into the bin (or came out) */
-void crops_shipped(int id, int n) {
-    int i = crop_of(id);
-    if (i < 0 || g_view2_run) return;
-    int v = MEM_R8(SHIPPED + (uint32_t)i) + n;
-    MEM_W8(SHIPPED + (uint32_t)i, (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v));
-}
-/* entry of 800F3D88: Zack takes what is in the bin */
-void crops_paid(void) {
-    if (g_view2_run || between_call(&g_cpu, 0x8001AF44u, PAID_FLAG, 0) == 1) return;
-    int stars[5] = { 0 }, all = 0;
-    uint32_t more = 0;
-    for (uint32_t i = 0; i < CROPS; i++) {
-        int n = MEM_R8(SHIPPED + i), id = i < 15 ? 65 + (int)i : (int)NEW_ITEM + (i == 15 ? ITEM_ADZUKI : ITEM_CHILI);
-        MEM_W8(SHIPPED + i, 0);
-        if (!n || !g_cfg.soscrops) continue;
-        uint32_t price = between_call(&g_cpu, ITEM_VALUE, (uint32_t)id, 0);
-        for (; n > 0; n--) {
-            int r = (int)(between_call(&g_cpu, RANDOM, 100, 0) % 100), s = 0;
-            while (s < 4 && r >= ODDS[level()][s]) r -= ODDS[level()][s++];
-            stars[s]++;
-            all++;
-            more += price * (uint32_t)s / 10;
-        }
-    }
-    if (!all || !MEM_R32(SHIP_GOLD)) return;
-    MEM_W32(SHIP_GOLD, MEM_R32(SHIP_GOLD) + more);
-    char t[120];
-    int at = snprintf(t, sizeof t, "Crops:");
-    for (int s = 0; s < 5; s++) if (stars[s]) at += snprintf(t + at, sizeof t - (size_t)at, " %d of %d star%s,", stars[s], s + 1, s ? "s" : "");
-    snprintf(t + at, sizeof t - (size_t)at, " +%uG", (unsigned)more);
-    say(t);
+static void say(const char *s) { mine_says(s); }
+/* the vegetable a planted square gives (0 none: not a crop, grass, a flower), and the stage it is ripe at */
+int crop_product(int id, int *ripe) {
+    if (!((id >= 34 && id <= 54) || ours(id) >= 0)) return 0;
+    int row = (int8_t)MEM_R8(0x8004B1A4u + (uint32_t)id * 40 + 3);
+    if (row < 0 || row >= GAME_N + OURS) return 0;
+    uint32_t at = CLASSES + (uint32_t)row * 16;
+    int made_of = (int16_t)MEM_R16(at + 14);
+    *ripe = (int16_t)MEM_R16(at + 2);
+    return (made_of >= 65 && made_of <= 79) || made_of == (int)NEW_ITEM + ITEM_ADZUKI || made_of == (int)NEW_ITEM + ITEM_CHILI ? made_of : 0;
 }
 
-/* ------------------------------------------------------------------ Jeff's seeds and Gotz's field */
+/* ------------------------------------------------------------------ Jeff's seeds */
 /* Asked with the hoe as the tool at hand and nothing carried (as Saibara for his sprinklers, sprinkler.c) */
 #define JEFF 1
-#define GOTZ 24
 #define HOE 1
+#define SEASON 0x80070CF2u
 #define PLAYER 0x80071A00u
 #define TOOL_HAND 0x80071A84u
 #define MONEY 0x80071A5Cu
@@ -194,14 +147,13 @@ void crops_paid(void) {
 #define SOUND 0x8001FABCu
 #define GOOD_SOUND 19
 static const int SEED_PRICE[OURS] = { 300, 300, 1000 };
-static const int LEVEL_PRICE[4] = { 20000, 50000, 100000, 300000 };
 static int shop, who, pick, line_at;     /* shop: 1 the next text, 2 shown */
 static uint32_t pad_was;
 void crops_talk_start(uint32_t villager, uint32_t player) {
     shop = 0;
     who = MEM_R16(villager);
-    if (!g_cfg.soscrops || g_view2_run || (who != JEFF && who != GOTZ) || MEM_R16(player + 0x8A) || curse_tool((int16_t)MEM_R16(TOOL_HAND)) != HOE) return;
-    if (who == JEFF && MEM_R16(PRICES_YEAR + 2) != 2) return;                      /* (they are sown in autumn, and in the greenhouse) */
+    if (!g_cfg.soscrops || g_view2_run || who != JEFF || MEM_R16(player + 0x8A) || curse_tool((int16_t)MEM_R16(TOOL_HAND)) != HOE) return;
+    if (MEM_R16(SEASON) != 2) return;                      /* (they are sown in autumn, and in the greenhouse) */
     pick = 0;
     shop = 1;
 }
@@ -217,29 +169,15 @@ static void put_pick(void) {
     talk_put(at, 0xFFFE);
 }
 void crops_text_loaded(void) {
-    char t[96];
     if (g_view2_run) return;
     if (shop == 2) shop = 0;
     if (shop != 1) return;
     shop = 2;
-    if (who == JEFF) {
-        talk_load_arrows();
-        uint32_t at = talk_put_words(5, "I have some new seeds.| ");
-        line_at = (int)at;
-        put_pick();
-        talk_put(talk_put_words(at + LINE + 1, " No, thank you."), 0xFFFF);
-        return;
-    }
-    int l = level(), year = (int16_t)MEM_R16(PRICES_YEAR);
-    if (l >= 4) snprintf(t, sizeof t, "Your field is of level 5.\nThere is nothing better.");
-    else if (year < l + 1) snprintf(t, sizeof t, "Your field is of level %d.\nNext year I could make it\nbetter.", l + 1);
-    else {
-        snprintf(t, sizeof t, "Your field is of level %d.\nMake it better for %dG?| Yes, please.\n No, thank you.", l + 1, LEVEL_PRICE[l]);
-        talk_put(talk_put_words(5, t), 0xFFFF);
-        return;
-    }
-    talk_put(talk_put_words(5, t), 0xFFFF);
-    shop = 0;
+    talk_load_arrows();
+    uint32_t at = talk_put_words(5, "I have some new seeds.| ");
+    line_at = (int)at;
+    put_pick();
+    talk_put(talk_put_words(at + LINE + 1, " No, thank you."), 0xFFFF);
 }
 void crops_text_tick(CPU *c) {
     if (g_view2_run || shop != 2 || who != JEFF) return;
@@ -255,16 +193,10 @@ void crops_menu_answered(uint32_t answer) {
     if (g_view2_run || shop != 2) return;
     shop = 0;
     if (answer != 1) return;
-    int price = who == JEFF ? SEED_PRICE[pick] : LEVEL_PRICE[level() & 3];
+    int price = SEED_PRICE[pick];
     if ((int32_t)MEM_R32(MONEY) < price) { snprintf(t, sizeof t, "It costs %dG.", price); say(t); return; }
-    if (who == JEFF) {
-        if (!mine_give_tool((int)NEW_ITEM + ITEM_ADZUKI_SEEDS + pick)) { say("There is no room for the seeds."); return; }
-        say("The seeds are with your tools.");
-    } else {
-        MEM_W16(LEVEL, (uint16_t)(level() + 1));
-        snprintf(t, sizeof t, "Your field is of level %d now.", level() + 1);
-        say(t);
-    }
+    if (!mine_give_tool((int)NEW_ITEM + ITEM_ADZUKI_SEEDS + pick)) { say("There is no room for the seeds."); return; }
+    say("The seeds are with your tools.");
     MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)price);
     between_call(&g_cpu, SOUND, GOOD_SOUND, 0);
 }

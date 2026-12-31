@@ -601,7 +601,7 @@ static void send_badges(void) {
 
 /* the badge of the item at place e over the picture drawn at x, y */
 static void egg_badge(CPU *c, uint32_t e, int x, int y) {
-    if (!g_cfg.eggmarks) return;
+    if (!g_cfg.eggmarks || g_cfg.bestgoods) return;          /* (bestgoods: each egg has its own picture) */
     int16_t item = (int16_t)MEM_R16(e);
     if (item < EGG_FIRST || item > EGG_LAST) return;
     uint32_t base = MEM_R32(c->r[28] + 332);

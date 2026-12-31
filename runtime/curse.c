@@ -675,7 +675,7 @@ int curse_find(int tool, int any) {
     for (uint32_t i = 0; i < 9 + 64; i++) {
         int id = (int16_t)MEM_R16(!i ? HAND : i < 9 ? BAG + (i - 1) * 6 : 0x80070EC2u + (i - 9) * 6), t = tool_of(id);
         if (t < 0) continue;
-        if (t == ROD || id % 5 == 0) best |= 1 << t;
+        if (t == ROD ? id == 57 : id % 5 == 0) best |= 1 << t;      /* (the fishing pole Greg gives, not the rod) */
         if (t == tool && i < 9) there = 1;
     }
     if (!there || (!any && best != (1 << TOOLS) - 1)) return 0;

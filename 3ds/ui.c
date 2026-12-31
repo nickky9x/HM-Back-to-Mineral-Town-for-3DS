@@ -92,6 +92,7 @@ static Patch rules[] = {
     P(sprinkler, sprinkler, 1, 0, 0),
     P(minefinds, minefinds, 1, 0, 0),
     P(soscrops, soscrops, 1, 0, 0),
+    P(stoneshed, stoneshed, 1, 0, 0),
     P(pileamount, pileamount, 1, 0, 0),
     P(shipopen, shipopen, 1, 0, 0),
     P(bulkfood, bulkfood, 1, 0, 0),
@@ -345,7 +346,6 @@ static void second_tool(void) {
     if (!x_button.fresh) return;
     x_button.fresh = false;
     if (clock_now > x_button.until) return;
-    if (g_cfg.bagstack && get(hand_at[ITEM]).id == BASKET) { basket_ask(); return; }     /* (runtime/shipbin.c) */
     if (for_x_slot((u16)second)) {
         if (second == (int)NEW_ITEM + ITEM_TELEPORT_STONE && teleport_ready()) { open_page(MAP); say(T(teleport_choose)); }
         else say(!g_cfg.bigmine ? T(mine_is_off) : second == (int)NEW_ITEM + ITEM_TELEPORT_STONE ? T(x_not_carried) : T(gem_works));
@@ -640,6 +640,7 @@ static void scroll_to(int p, int s) {
     if (s != lists[p].scroll) { lists[p].scroll = s; changed++; }
 }
 
+static volatile bool sprites_open;                   /* the sprites' notebook */
 static volatile bool debug_open;                     /* debugmode's page */
 static void set_group(int g) { group = (g + GROUPS) % GROUPS; state_sel = 0; state_armed = -1; lists[SETTINGS].scroll = lists[SETTINGS].sel = 0; changed++; }
 
@@ -1378,6 +1379,7 @@ void __wrap_birthday_text_loaded(void) {
 }
 
 static void debug_touch(bool held, int x, int y);
+static void sprites_touch(bool held, int x, int y);
 void ui_said(const char *s) { say(s); }
 
 void ui_frame(int frame, bool held, int x, int y) {
@@ -1418,6 +1420,7 @@ void ui_frame(int frame, bool held, int x, int y) {
     finger.held = held; finger.x = x; finger.y = y;
     if (keys_frame(held, x, y)) touch_dropped = true;
     else if (store_on()) { store_touch(held, x, y); touch_dropped = true; }
+    else if (sprites_open && now.in_game) { sprites_touch(held, x, y); touch_dropped = true; }
     else if (debug_open && now.in_game) { debug_touch(held, x, y); touch_dropped = true; }
     else if (!notebook && !fmap) { touch(held, x, y); stick_scroll(); }
 }
@@ -2579,7 +2582,9 @@ static void page_title(void) {
 }
 
 /* ------------------------------------------------------------------ debugmode: a page of shortcuts, over the others */
-static const struct { const char *name; int what; } debug_keys[27] = {
+#define DEBUG_KEYS 54
+static int debug_page;                              /* two of 27 */
+static const struct { const char *name; int what; } debug_keys[DEBUG_KEYS] = {
     { T(dbg_full), DEBUG_FULL }, { T(dbg_rest), DEBUG_REST }, { T(dbg_item), -2 },
     { T(dbg_house), DEBUG_HOUSE }, { T(dbg_food), DEBUG_FOOD }, { T(dbg_bless), DEBUG_BLESS },
     { T(dbg_animals), DEBUG_ANIMALS }, { T(dbg_ready), DEBUG_READY }, { T(dbg_none), DEBUG_NO_ANIMALS },
@@ -2587,8 +2592,18 @@ static const struct { const char *name; int what; } debug_keys[27] = {
     { T(dbg_jewels), DEBUG_JEWELS }, { T(dbg_stones), DEBUG_STONES }, { T(dbg_forget), DEBUG_FORGET },
     { T(dbg_spring), DEBUG_SPRING }, { T(dbg_lake), DEBUG_LAKE }, { T(dbg_season), DEBUG_SEASON },
     { T(dbg_down1), DEBUG_FLOOR_1 }, { T(dbg_down10), DEBUG_FLOOR_10 }, { T(dbg_down50), DEBUG_FLOOR_50 },
-    { T(dbg_special), DEBUG_SPECIAL }, { T(dbg_ladders), DEBUG_LADDERS }, { T(dbg_lucky), DEBUG_LUCKY },
-    { T(dbg_free), DEBUG_FREE }, { T(dbg_teleport), DEBUG_TELEPORT }, { T(dbg_close), -1 },
+    { T(dbg_special), DEBUG_SPECIAL }, { T(dbg_ladders), DEBUG_LADDERS }, { T(dbg_teleport), DEBUG_TELEPORT },
+    { T(dbg_free), DEBUG_FREE }, { T(dbg_more), -3 }, { T(dbg_close), -1 },
+    /* the second: this version's */
+    { T(dbg_giant), DEBUG_GIANT }, { T(dbg_cart), DEBUG_CART }, { T(dbg_ripe), DEBUG_RIPE },
+    { T(dbg_shed), DEBUG_SHED }, { T(dbg_field), DEBUG_FIELD }, { T(dbg_storm), DEBUG_STORM },
+    { T(dbg_horse), DEBUG_HORSE }, { T(dbg_bag), DEBUG_BAG }, { T(dbg_basket), DEBUG_BASKET },
+    { T(dbg_bell), DEBUG_BELL }, { T(dbg_ores), DEBUG_ORES }, { T(dbg_greg), DEBUG_GREG },
+    { T(dbg_pit), DEBUG_PIT }, { T(dbg_finds), DEBUG_FINDS }, { T(dbg_weather), DEBUG_WEATHER },
+    { T(dbg_day), DEBUG_DAY }, { T(dbg_sprites), DEBUG_SPRITES }, { T(dbg_skill), DEBUG_SKILL },
+    { T(dbg_tea), DEBUG_TEA }, { T(dbg_board), -4 }, { T(dbg_goods), DEBUG_GOODS },
+    { T(dbg_sure), DEBUG_SURE }, { T(dbg_lucky), DEBUG_LUCKY }, { T(dbg_rest), DEBUG_REST },
+    { T(dbg_free), DEBUG_FREE }, { T(dbg_back), -3 }, { T(dbg_close), -1 },
 };
 #define DEBUG_X(i) (4 + (i) % 3 * 105)
 #define DEBUG_Y(i) (H_HEAD + 1 + (i) / 3 * 23)
@@ -2597,10 +2612,11 @@ static void page_debug(void) {
     art_ground(0, 0, 320, 240);
     header(&now);
     for (int i = 0; i < 27; i++) {
-        bool lit = debug_keys[i].what >= 1 << 8 && on & (u32)debug_keys[i].what;
+        int k = debug_page * 27 + i;
+        bool lit = debug_keys[k].what >= 1 << 8 && on & (u32)debug_keys[k].what;
         draw_window(DEBUG_X(i), DEBUG_Y(i), 102, 22);
         if (lit) draw_box(DEBUG_X(i) + 4, DEBUG_Y(i) + 4, 94, 14, 4, CURSOR);
-        art_text(DEBUG_X(i) + 51, DEBUG_Y(i) + 4, 1, CENTER, lit ? PALE : INK, 92, debug_keys[i].name);
+        art_text(DEBUG_X(i) + 51, DEBUG_Y(i) + 4, 1, CENTER, lit ? PALE : debug_keys[k].what < 0 && debug_keys[k].what != -2 ? GREEN : INK, 92, debug_keys[k].name);
     }
     if (note[0]) { draw_window(8, 206, 304, 32); art_text(160, 216, 1, CENTER, INK, 296, note); }
 }
@@ -2609,12 +2625,84 @@ static void debug_touch(bool held, int x, int y) {
     if (held && !was) {
         if (y < H_HEAD) debug_open = false;
         for (int i = 0; i < 27; i++) {
+            int what = debug_keys[debug_page * 27 + i].what;
             if (!in(x, y, DEBUG_X(i), DEBUG_Y(i), 102, 22)) continue;
-            if (debug_keys[i].what == -1) debug_open = false;
-            else if (debug_keys[i].what == -2) { if (now.hand[ITEM].id) say(T(dbg_hands)); else new_item_try(); }
-            else debug_do(debug_keys[i].what);
+            if (what == -1) debug_open = false;
+            else if (what == -2) { if (now.hand[ITEM].id) say(T(dbg_hands)); else new_item_try(); }
+            else if (what == -3) debug_page ^= 1;
+            else if (what == -4) { debug_open = false; ui_sprites_open(); }
+            else debug_do(what);
         }
         changed++;
+    }
+    was = held;
+}
+
+/* ------------------------------------------------------------------ the Harvest Sprites' notebook (runtime/sprites.c), over the pages */
+static u8 crew_job[7];                              /* the jobs chosen for who does not work yet, or to keep one on */
+static const char *const crew_name[7] = { "Chef", "Nappy", "Timid", "Hoggy", "Staid", "Bold", "Aqua" };
+static const u16 crew_colour[7] = { RGB(206, 40, 24), RGB(236, 140, 20), RGB(230, 200, 30), RGB(60, 150, 50), RGB(60, 170, 200), RGB(40, 60, 190), RGB(130, 60, 180) };
+static const char *const crew_does[5] = { T(crew_none), T(crew_harvest), T(crew_water), T(crew_animals), T(crew_clear) };
+#define CREW_Y(i) (H_HEAD + 17 + (i) * 21)
+#define CREW_KEYS (H_HEAD + 166)
+void ui_sprites_open(void) { memset(crew_job, 0, sizeof crew_job); sprites_open = true; note[0] = 0; changed++; }
+static void leaf(int x, int y, u16 c) { draw_rect(x + 2, y, 3, 1, c); draw_rect(x + 1, y + 1, 5, 1, c); draw_rect(x, y + 2, 6, 2, c); draw_rect(x, y + 4, 4, 1, c); draw_rect(x, y + 5, 1, 2, c); }
+static void star(int x, int y, u16 c) { draw_rect(x + 3, y, 1, 7, c); draw_rect(x + 2, y + 1, 3, 4, c); draw_rect(x, y + 2, 7, 2, c); draw_rect(x + 1, y + 5, 2, 1, c); draw_rect(x + 4, y + 5, 2, 1, c); }
+static void page_sprites(void) {
+    static const int X[3] = { 74, 122, 170 };
+    char t[32];
+    int n = 0;
+    art_ground(0, 0, 320, 240);
+    header(&now);
+    draw_window(2, H_HEAD + 1, 316, 164);
+    for (int k = 0; k < 3; k++) art_text(X[k] + 20, H_HEAD + 3, 1, CENTER, SOFT, 48, crew_does[k + 1]);
+    art_text(247, H_HEAD + 3, 1, CENTER, SOFT, 56, T(crew_job_is));
+    art_text(311, H_HEAD + 3, 1, RIGHT, SOFT, 30, T(crew_days));
+    for (int i = 0; i < 7; i++) {
+        SpriteLine l = sprite_line(i);
+        int y = CREW_Y(i), job = crew_job[i] ? crew_job[i] : l.job;
+        n += crew_job[i] != 0;
+        draw_rect(8, y - 1, 304, 1, SHUT);
+        draw_box(8, y + 4, 10, 11, 4, crew_colour[l.which % 7]);
+        art_text(22, y + 3, 1, LEFT, l.ready || l.job ? INK : SOFT, 48, crew_name[l.which % 7]);
+        for (int k = 0; k < 3; k++) {
+            int five = 1 + l.skill[k] / 52;
+            for (int q = 0; q < 5; q++) leaf(X[k] + q * 8, y + 6, q < five ? GREEN : SHUT);
+            if (l.skill[k] >= 150) star(X[k] + 14, y - 1, RGB(236, 150, 10));
+            if (l.skill[k] >= 255) star(X[k] + 22, y - 1, RGB(236, 150, 10));
+        }
+        draw_well(217, y + 1, 60, 17, crew_job[i] ? RGB(250, 240, 205) : RGB(226, 200, 158));
+        art_text(247, y + 3, 1, CENTER, crew_job[i] ? CURSOR : l.job ? GREEN : l.ready ? SOFT : RED, 56, l.ready || l.job ? crew_does[job] : T(crew_not_yet));
+        if (l.job) { draw_well(281, y + 1, 31, 17, crew_job[i] ? RGB(250, 240, 205) : RGB(226, 200, 158)); snprintf(t, sizeof t, "%d", l.days); art_text(296, y + 3, 1, CENTER, INK, 28, t); }
+    }
+    for (int k = 0; k < 4; k++) {
+        static const int days[3] = { 7, 14, 30 };
+        draw_window(2 + k * 80, CREW_KEYS, 76, 30);
+        if (k == 3) { art_text(40 + k * 80, CREW_KEYS + 9, 1, CENTER, INK, 70, T(dbg_close)); continue; }
+        snprintf(t, sizeof t, T(crew_for), days[k]);
+        art_text(40 + k * 80, CREW_KEYS + 4, 1, CENTER, n ? INK : SHUT, 70, t);
+        snprintf(t, sizeof t, "%dG", (n ? n : 1) * sprite_days_price(days[k]));
+        art_text(40 + k * 80, CREW_KEYS + 15, 1, CENTER, n ? GREEN : SHUT, 70, t);
+    }
+    if (note[0]) { draw_window(8, CREW_KEYS, 304, 30); art_text(160, CREW_KEYS + 9, 1, CENTER, INK, 296, note); }
+}
+static void sprites_touch(bool held, int x, int y) {
+    static bool was;
+    if (held && !was) {
+        changed++;
+        if (y < H_HEAD) sprites_open = false;
+        else if (y >= CREW_KEYS) {
+            int k = x / 80;
+            if (k > 2) sprites_open = false;
+            else { static const int days[3] = { 7, 14, 30 }; sprite_board_hire(crew_job, days[k]); memset(crew_job, 0, sizeof crew_job); }
+        } else for (int i = 0; i < 7; i++) {
+            if (y < CREW_Y(i) || y >= CREW_Y(i) + 21) continue;
+            SpriteLine l = sprite_line(i);
+            if (!l.ready && !l.job) say(T(crew_why));
+            else if (!l.job) crew_job[i] = (u8)((crew_job[i] + 1) % 5);
+            else if (x >= 279) crew_job[i] = crew_job[i] ? 0 : (u8)l.job;         /* more days for it */
+            else sprite_board_job(i, l.job % 4 + 1);
+        }
     }
     was = held;
 }
@@ -2628,6 +2716,7 @@ static void paint(void) {
     if (keys_paint()) return;                  /* a name is being typed */
     if (demo) c.in_game = 1;                   /* the demo: the pages as in a game */
     if (!c.in_game && p != SETTINGS) { page_title(); return; }
+    if (sprites_open && c.in_game) { page_sprites(); return; }
     if (debug_open && c.in_game) { page_debug(); return; }
     art_ground(0, H_HEAD, 320, H_PAGE);
     if (p == SETTINGS) page_settings();

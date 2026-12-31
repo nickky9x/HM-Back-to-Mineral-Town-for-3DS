@@ -1292,6 +1292,13 @@ static int stack_move(CPU *c) {
         c->r[2] = 1;
         return 1;
     }
+    if (a == b && tk == 2 && shed_menu()) {
+        int n = how_many(from) + how_many(to), more = n > 999 ? n - 999 : 0;
+        MEM_W16(to + 4, (uint16_t)(n - more));
+        if (more) MEM_W16(from + 4, (uint16_t)more); else place_clear(from);
+        c->r[2] = 1;
+        return 1;
+    }
     if (a == b) {                       /* onto a pile of the rucksack */
         if ((tk != 1 && !(tk == 2 && basket_menu())) || !stacks_in_bag(a)) return 0;
         if (how_many(to) >= STACK_MOST) { c->r[2] = 0; return 1; }

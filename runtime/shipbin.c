@@ -81,7 +81,13 @@
 #define PLAYER 0x80071A00u
 #define BOX_NOT_NOW (0x20801870u | 0x4000014Au)
 #define BASKET_IN_BIN 0x800F3EF0u
-static int menu_places(void) { return MEM_R16(B_OPEN) == 3 ? (int)HORSE_PLACES : MEM_R16(B_OPEN) == 2 ? BOX_PLACES : BIN_PLACES; }
+/* the menus: 1 the bin's, 2 the basket's, 3 the horse's bag (and, the basket in it, a second page for that one's), 4 the
+ * bin with the horse's bag where the rucksack is */
+#define B_PAGES (B_SHARED_END + 2)  /* 3's: 2 with the basket's page */
+#define ASIDE 0x8001D1C0u           /* 4's: what he holds and his rucksack, 9 places, and its level */
+#define BAG (PLAYER + 0xC0u)
+#define BAG_LEVEL (PLAYER + 30u)
+static int menu_places(void) { return MEM_R16(B_OPEN) == 5 ? 2 : MEM_R16(B_OPEN) == 3 ? (int)HORSE_PLACES * MEM_R16(B_PAGES) : MEM_R16(B_OPEN) == 2 ? BOX_PLACES : BIN_PLACES; }
 static int most(void) { return g_cfg.bagstack ? BOX_MOST : 1; }
 static volatile int box_asked;
 static int passing;                 /* an old basket's things, on their way to the bin: the game's own */
@@ -103,7 +109,7 @@ static uint32_t call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1) {
 }
 
 static uint32_t item_info(int16_t item) { return MEM_R32(ITEMS_TABLE) + (uint32_t)item * 40u; }
-static int shippable(int16_t item) { return item > 0 && MEM_R16(item_info(item) + 18u) != 0; }
+static int shippable(int16_t item) { return item > 0 && item != 100 && MEM_R16(item_info(item) + 18u) != 0; }
 static int piles(int16_t item) { return (int8_t)MEM_R8(item_info(item) + 2u) != 1; }
 
 static void list_clear(void) {
@@ -128,6 +134,7 @@ static void menu_open(CPU *c, int what, uint32_t list, int places) {
     call(c, MENU_TEXT, 3, ITEMS_TEXT);
     MEM_W32(MENU_FLAGS, MEM_R32(MENU_FLAGS) | 0x18000000u);
 }
+static void shed_closed(void);
 static void menu_closed(void) {
     for (uint32_t i = 0; i < CABINET_PLACES * 6; i += 2) MEM_W16(CABINET + i, MEM_R16(B_STASH + i));
     MEM_W16(B_OPEN, 0);
@@ -139,9 +146,13 @@ int basket_box(void) { return g_cfg.bagstack && MEM_R16(BASKET + 50u) == BOX_MAR
 int basket_menu(void) { return MEM_R16(B_OPEN) == 2 || MEM_R16(B_OPEN) == 3; }      /* (3 the horse's two, horsebox.c) */
 void basket_ask(void) { box_asked = 1; }
 int basket_places(void) { return menu_places(); }
+static int basket_in_bag(void) {
+    for (uint32_t i = 0; i < HORSE_PLACES; i++) if (MEM_R16(HORSE_BOX + i * 6) == BASKET_ITEM) return 1;
+    return 0;
+}
 int basket_carried(void) {
     if (MEM_R16(PLAYER + HAND) == BASKET_ITEM) return 1;
-    for (uint32_t i = 0; i < 8; i++) if (MEM_R16(PLAYER + 0xC0u + i * 6) == BASKET_ITEM) return 1;
+    for (uint32_t i = 0; i < 8; i++) if (MEM_R16(PLAYER + 0xC0u + i * 6) == BASKET_ITEM || basket_in_bag()) return 1;
     return 0;
 }
 static int bag_thing(int16_t item) {
@@ -206,17 +217,37 @@ int basket_ship(CPU *c) {
 }
 
 /* each tick: its menu when asked for and closed */
+static void bag_open(CPU *c);
+static void bag_and_bin(CPU *c);
+static int horse_at_bin(CPU *c);
+#define PRESSED 0x801231F8u
+#define ON_HORSE 0x100u
 static void basket_tick(CPU *c) {
     if (g_view2_run) return;
+    if (MEM_R16(PLAYER + HAND) == BASKET_ITEM && !MEM_R16(HAD_BASKET)) { horse_box_ours(); MEM_W16(HAD_BASKET, 1); }
+    /* on the horse the game has nothing for the button of the rucksack (R2, the console's ZR) */
+    if (horse_ridden() && MEM_R32(PRESSED) & 2u && !MEM_R16(B_OPEN) && !(MEM_R32(MENU_FLAGS) & 0x18000000u) && !MEM_R32(0x800A0490u) && !(MEM_R32(PLAYER + PLAYER_FLAGS) & BOX_NOT_NOW & ~ON_HORSE)) {
+        if (horse_at_bin(c)) bag_and_bin(c); else bag_open(c);
+        return;
+    }
+    if (MEM_R16(B_OPEN) == 5) { if (!(MEM_R32(MENU_FLAGS) & MENU_OPEN)) shed_closed(); return; }
     if (MEM_R16(B_OPEN) == 3) {
         if (MEM_R32(MENU_FLAGS) & MENU_OPEN) return;
+        int pages = MEM_R16(B_PAGES), left = 0;
+        uint32_t mine = (uint32_t)horse_bag_places();
         for (uint32_t i = 0; i < HORSE_PLACES * 6; i += 2) MEM_W16(HORSE_BOX + i, 0);
-        for (uint32_t k = 0; k < CABINET_PLACES; k++) {     /* each in its own basket while there is room */
-            uint32_t e = CABINET + k * 6, own = k < BOX_PLACES ? 0 : BOX_PLACES;
+        if (pages == 2) for (uint32_t i = 0; i < BOX_PLACES * 6; i += 2) MEM_W16(BOX_AT + i, 0);
+        for (uint32_t k = 0; k < CABINET_PLACES; k++) if (MEM_R16(CABINET + k * 6) == BASKET_ITEM) { put_in(HORSE_BOX, mine, BASKET_ITEM, 0, 1); MEM_W16(CABINET + k * 6, 0); }
+        for (uint32_t k = 0; k < CABINET_PLACES; k++) {     /* each where it was while there is room (they may have been tidied) */
+            uint32_t e = CABINET + k * 6;
             if (!MEM_R16(e)) continue;
-            int n = put_in(HORSE_BOX + own * 6, BOX_PLACES, (int16_t)MEM_R16(e), MEM_R16(e + 2), MEM_R16(e + 4) ? MEM_R16(e + 4) : 1);
-            if (n) put_in(HORSE_BOX, HORSE_PLACES, (int16_t)MEM_R16(e), MEM_R16(e + 2), n);
+            int16_t item = (int16_t)MEM_R16(e);
+            int n = MEM_R16(e + 4) ? MEM_R16(e + 4) : 1, second = pages == 2 && k >= HORSE_PLACES;
+            for (int w = 0; w < 2 && n; w++) n = second ^ w ? (pages == 2 ? box_put(item, MEM_R16(e + 2), n) : n) : put_in(HORSE_BOX, mine, item, MEM_R16(e + 2), n);
+            left += n;
         }
+        if (left) LOGE("horse bag: %d things without a place", left);
+        if (pages == 2) box_count();
         menu_closed();
         return;
     }
@@ -239,35 +270,140 @@ static void basket_tick(CPU *c) {
     menu_open(c, 2, BOX_AT, BOX_PLACES);
 }
 
-/* ------------------------------------------------------------------ the horse's two */
-/* the menu's button (800C8C44: v0 it is pressed): by the horse, its baskets. 1: done here */
-int horse_box_press(CPU *c, uint32_t pressed) {
-    if (!pressed || !horse_by() || MEM_R16(B_OPEN) || (MEM_R32(MENU_FLAGS) & 0x18000000u)) return 0;
+/* ------------------------------------------------------------------ the horse's bag */
+static void list_check(void);
+static int menu_up(void) { return MEM_R16(B_OPEN) || (MEM_R32(MENU_FLAGS) & 0x18000000u); }
+static void bag_open(CPU *c) {
+    int two = g_cfg.bagstack && basket_in_bag();
     horse_box_ours();
+    if (two) box_begin(c);
+    MEM_W16(B_PAGES, two ? 2 : 1);
     menu_open(c, 3, HORSE_BOX, HORSE_PLACES);
+    if (two) for (uint32_t i = 0; i < BOX_PLACES * 6; i += 2) MEM_W16(CABINET + HORSE_PLACES * 6 + i, MEM_R16(BOX_AT + i));
+}
+/* the pictures of what the rucksack's places have are there for these things alone */
+static void bag_pictures(int in) {
+    for (uint32_t i = 0; i < 8; i++) if (MEM_R16(BAG + i * 6)) between_call(&g_cpu, in ? 0x800D6A94u : 0x800D666Cu, MEM_R16(BAG + i * 6), 0);
+}
+/* the bin, with the horse's bag in the rucksack's place */
+static void bag_and_bin(CPU *c) {
+    horse_box_ours();
+    for (uint32_t i = 0; i < 54; i += 2) MEM_W16(ASIDE + i, MEM_R16(i < 6 ? PLAYER + HAND + i : BAG + i - 6));
+    MEM_W16(ASIDE + 54, MEM_R16(BAG_LEVEL));
+    bag_pictures(0);
+    for (uint32_t i = 0; i < 6; i += 2) MEM_W16(PLAYER + HAND + i, 0);
+    for (uint32_t i = 0; i < 48; i += 2) MEM_W16(BAG + i, MEM_R16(HORSE_BOX + i));
+    bag_pictures(1);
+    MEM_W16(BAG_LEVEL, MEM_R16(HORSE_BIG) ? 2 : 1);
+    list_check();
+    menu_open(c, 4, B_LIST, BIN_PLACES);
+}
+static void bag_from_bin(void) {
+    for (uint32_t i = 0; i < 48; i += 2) MEM_W16(HORSE_BOX + i, MEM_R16(BAG + i));
+    bag_pictures(0);
+    for (uint32_t i = 0; i < 54; i += 2) MEM_W16(i < 6 ? PLAYER + HAND + i : BAG + i - 6, MEM_R16(ASIDE + i));
+    MEM_W16(BAG_LEVEL, MEM_R16(ASIDE + 54));
+    bag_pictures(1);
+}
+#define HORSE 0x80075AD4u
+#define BIN_NEAR 600
+static int horse_at_bin(CPU *c) {
+    int32_t x = (int32_t)MEM_R32(HORSE + 56), y = (int32_t)MEM_R32(HORSE + 60), z = (int32_t)MEM_R32(HORSE + 64);
+    if (!g_cfg.shipopen) return 0;
+    for (int32_t dx = -BIN_NEAR; dx <= BIN_NEAR; dx += 150)
+        for (int32_t dz = -BIN_NEAR; dz <= BIN_NEAR; dz += 150)
+            if (ship_bin_at(c, x + dx, y - 300, z + dz)) return 1;
+    return 0;
+}
+/* entry of 800C8E98, the button (R2, the console's ZR) that takes a thing out of the rucksack or puts it in (a0 the player): with the
+ * basket in his hands that one opens, on the horse its bag, or by a bin the bag and the bin; his hands free, on foot, by the
+ * horse and looking its way, its bag. 1: done here */
+int bag_button(CPU *c) {
+    uint32_t hand = MEM_R16(c->r[4] + HAND);
+    if (g_view2_run || c->r[4] != PLAYER || menu_up()) return 0;
+    if (horse_ridden()) return 1;                   /* (basket_tick) */
+    if (MEM_R32(PLAYER + PLAYER_FLAGS) & BOX_NOT_NOW) return 0;
+    if (g_cfg.bagstack && hand == BASKET_ITEM) { box_begin(c); menu_open(c, 2, BOX_AT, BOX_PLACES); return 1; }
+    if (!hand && horse_by()) { bag_open(c); return 1; }
+    return 0;
+}
+/* entry of 800C7AC0, the button to do something (a0 the player): the basket in his hands goes into the bag of the horse before him */
+int horse_takes_basket(CPU *c) {
+    if (g_view2_run || c->r[4] != PLAYER || MEM_R16(PLAYER + HAND) != BASKET_ITEM || !g_cfg.bagstack || menu_up() || (MEM_R32(PLAYER + PLAYER_FLAGS) & BOX_NOT_NOW) || !horse_by()) return 0;
+    horse_box_ours();
+    if (put_in(HORSE_BOX, (uint32_t)horse_bag_places(), BASKET_ITEM, 0, 1)) { mine_says("The horse's bag is full."); return 1; }
+    box_begin(c);
+    MEM_W32(PLAYER + PLAYER_FLAGS, MEM_R32(PLAYER + PLAYER_FLAGS) & 0xE7FF7FFFu);      /* (as 800E8358 takes what is held) */
+    call(c, 0x800D666Cu, BASKET_ITEM, 0);
+    call(c, 0x800D7328u, PLAYER + HAND, 0);
+    call(c, 0x800CB4E0u, 0, 0);
+    call(c, MENU_SOUND, 7, 0);
     return 1;
 }
+/* so many of a thing for the bag; what does not fit goes to the cabinet, or is sold */
+void horse_bag_take(int16_t item, uint16_t more, int n) {
+    n = put_in(HORSE_BOX, (uint32_t)horse_bag_places(), item, more, n);
+    for (uint32_t i = 0; i < CABINET_PLACES && n > 0; i++) {
+        uint32_t e = CABINET + i * 6;
+        if (MEM_R16(e)) continue;
+        MEM_W16(e, (uint16_t)item); MEM_W16(e + 2, more); MEM_W16(e + 4, (uint16_t)n);
+        n = 0;
+    }
+}
 
-/* entry of 800F3BCC from the thing that hit the horse (800CBE2C, back at 800CBED4): into its baskets; full, it is
+/* entry of 800F3BCC from the thing that hit the horse (800CBE2C, back at 800CBED4): into its bag; full, it is
  * shipped as on the disc */
 int horse_box_throw(CPU *c) {
     int16_t item = (int16_t)c->r[4];
     if (!g_cfg.horsefree || g_view2_run || c->r[31] != 0x800CBED4u || !bag_thing(item)) return 0;
     horse_box_ours();
-    return put_in(HORSE_BOX, HORSE_PLACES, item, 0, 1) == 0;
+    if (put_in(HORSE_BOX, (uint32_t)horse_bag_places(), item, 0, 1) == 0) return 1;
+    mine_says("The horse's bag is full: it is sold.");
+    return 0;
 }
 
-void horse_box_ship(CPU *c) {
-    int some = 0;
-    for (uint32_t i = 0; i < HORSE_PLACES; i++) {
-        uint32_t e = HORSE_BOX + i * 6;
-        int16_t item = (int16_t)MEM_R16(e);
-        if (!item || !shippable(item)) continue;
-        for (int n = MEM_R16(e + 4) ? MEM_R16(e + 4) : 1; n > 0; n--) call(c, SHIP, (uint16_t)item, 0);
-        for (uint32_t j = 0; j < 6; j += 2) MEM_W16(e + j, 0);
-        some = 1;
+/* the wood shed (shed.c): 5, a place of lumber and one of stone */
+#define LUMBER 0x80070D38u
+#define SHED_THING(k) ((k) ? (int)NEW_ITEM + ITEM_STONE_POST : 63)
+int shed_menu(void) { return MEM_R16(B_OPEN) == 5; }
+void shed_menu_open(CPU *c) {
+    if (menu_up()) return;
+    for (int k = 0; k < 2; k++) {
+        int n = MEM_R16(k ? KEPT_STONE : LUMBER);
+        MEM_W16(ASIDE + (uint32_t)k * 6, (uint16_t)(n ? SHED_THING(k) : 0));
+        MEM_W16(ASIDE + (uint32_t)k * 6 + 2, 0);
+        MEM_W16(ASIDE + (uint32_t)k * 6 + 4, (uint16_t)n);
     }
-    if (some) call(c, MENU_SOUND, 19, 0);
+    menu_open(c, 5, ASIDE, 2);
+}
+/* entry of 800F7094 (a0 the drawing's entry, a1 / a2 where, a3 how many): the game's has two digits; the shed's piles
+ * take three, in the place of its cross */
+int shed_number(CPU *c) {
+    int n = (int)c->r[7], x = (int16_t)c->r[5], y = (int16_t)c->r[6] + 22;
+    uint32_t to = c->r[4], art = 0x800A0728u, regs[32], hi = c->hi, lo = c->lo;
+    if (!shed_menu() || n < 100) return 0;
+    memcpy(regs, c->r, sizeof regs);
+    call(c, 0x80015840u, art, 10);
+    for (int k = 0; k < 3; k++) {
+        call(c, 0x8001585Cu, art, (uint32_t)(k == 0 ? n / 100 % 10 : k == 1 ? n / 10 % 10 : n % 10));
+        c->r[29] = regs[29] - 0x80u;
+        MEM_W32(c->r[29] + 16, (uint32_t)(x + 2 + k * 10));
+        MEM_W32(c->r[29] + 20, (uint32_t)y);
+        c->r[4] = to; c->r[5] = art; c->r[6] = MEM_R8(art + 4); c->r[7] = MEM_R8(art + 5);
+        call_addr(c, 0x80015EE8u);
+        memcpy(c->r, regs, sizeof regs);
+    }
+    c->hi = hi;
+    c->lo = lo;
+    return 1;
+}
+static void shed_closed(void) {
+    for (int k = 0; k < 2; k++) {
+        int n = 0;
+        for (uint32_t i = 0; i < CABINET_PLACES; i++) if (MEM_R16(CABINET + i * 6) == SHED_THING(k)) n += MEM_R16(CABINET + i * 6 + 4) ? MEM_R16(CABINET + i * 6 + 4) : 1;
+        MEM_W16(k ? KEPT_STONE : LUMBER, (uint16_t)(n > 999 ? 999 : n));
+    }
+    menu_closed();
 }
 
 /* the list is the bin's only while the bin's gold is the one it saw */
@@ -303,7 +439,6 @@ static void list_add(int16_t item, int n) {
 
 /* 800F3C3C (in 800F3BCC: the bin's gold just stored, v0 the item's price, s0 the item) */
 void ship_bin_shipped(CPU *c) {
-    crops_shipped((int16_t)c->r[16], 1);
     if (!g_cfg.shipopen || closing) return;
     uint32_t gold = MEM_R32(SHIP_GOLD);
     int right = gold - c->r[2] == MEM_R32(B_GOLD);
@@ -318,7 +453,6 @@ void ship_bin_shipped(CPU *c) {
 
 /* 800F3E94 (in 800F3E44: the basket's gold just stored, s0 the item; its count not yet) */
 void ship_bin_basket(CPU *c) {
-    crops_shipped((int16_t)c->r[16], 1);             /* (it goes into the bin as its price alone) */
     if (!g_cfg.shipopen) return;
     uint32_t have = MEM_R16(BASKET), known = MEM_R16(B_BASKET_N);
     if (!have) known = 0;
@@ -374,9 +508,10 @@ int ship_bin_open(CPU *c) {
  * with the bin's menu up, the bin's name */
 uint32_t shipbin_title(uint32_t a3) {
     if (!MEM_R16(B_OPEN)) return a3;
+    if (MEM_R16(B_OPEN) >= 4) { text_write(B_TITLE, B_TITLE_N, shed_menu() ? "Shed" : "Shipping Bin"); return B_TITLE; }
     static const char *const name[6] = { "Shipping Bin", "Caixa de envio", "Kotak Kirim", "Shipping Bin",
                                          "Caja de envío", "しゅっかばこ" };
-    text_write(B_TITLE, B_TITLE_N, MEM_R16(B_OPEN) == 3 ? "Horse Basket" : basket_menu() ? "Basket" : name[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
+    text_write(B_TITLE, B_TITLE_N, MEM_R16(B_OPEN) == 3 ? "Horse Bag" : basket_menu() ? "Basket" : name[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
     return B_TITLE;
 }
 
@@ -387,7 +522,7 @@ void shipbin_text_loaded(void) {
     static const char *const ask[6] = { "I wonder what's in the\nshipping bin?", "O que tem na caixa de envio?",
                                         "Apa isi kotak kirim ini?", "Was ist wohl in der\nVersandkiste?",
                                         "¿Qué hay en la caja de envío?", "しゅっかばこに なにが あるかな?" };
-    text_put_own(MEM_R16(B_OPEN) == 3 ? "A page for each basket." : basket_menu() ? "What is in the basket?" : ask[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
+    text_put_own(shed_menu() ? "Lumber and stone." : MEM_R16(B_OPEN) == 4 ? "From the horse's bag to the\nbin, or back." : MEM_R16(B_OPEN) == 3 ? MEM_R16(B_PAGES) == 2 ? "The next page is the basket." : "What is in the horse's bag?" : basket_menu() ? "What is in the basket?" : ask[g_game_lang >= 0 && g_game_lang < 6 ? g_game_lang : 0]);
 }
 
 /* entry of 800F7D34 (a0 / a2 the slot and page moved from, a1 / a3 to; slots 9-16 the storage's
@@ -396,10 +531,22 @@ void shipbin_text_loaded(void) {
 int ship_bin_refuses(CPU *c, int32_t fs, int32_t ts, int32_t fp, int32_t tp) {
     if (!MEM_R16(B_OPEN)) return 0;
     int32_t slot[2] = { fs, ts }, page[2] = { fp, tp };
+    int kind = MEM_R16(B_OPEN);
+    if (kind == 4 && (!fs || !ts)) return 1;            /* (his hands are not in it) */
     for (int k = 0; k < 2; k++)
-        if (slot[k] >= 9 && page[k] * 8 + slot[k] - 9 >= menu_places()) return 1;
+        if (slot[k] >= 9 && (page[k] * 8 + slot[k] - 9 >= menu_places() || (kind == 3 && !page[k] && slot[k] - 9 >= horse_bag_places()))) return 1;
     for (int k = 0; k < 2; k++) {       /* what lands in the storage: from's to a place there, to's back */
+        if (kind == 5 && slot[0] >= 9 && slot[1] >= 9) return 1;
+        if (kind == 3) {                /* the basket: from the hands to the bag's own page and back, no other way */
+            uint32_t b = call(c, MENU_PLACE, (uint32_t)slot[k], (uint32_t)page[k]);
+            if (MEM_R16(b) == BASKET_ITEM) { if (slot[1 - k] >= 9 ? page[1 - k] != 0 : slot[1 - k] != 0) return 1; continue; }
+        }
         if (slot[1 - k] < 9 || slot[k] >= 9) continue;
+        if (kind == 5) {
+            int it = (int16_t)MEM_R16(call(c, MENU_PLACE, (uint32_t)slot[k], (uint32_t)page[k]));
+            if (it && it != SHED_THING(slot[1 - k] - 9)) return 1;
+            continue;
+        }
         uint32_t e = call(c, MENU_PLACE, (uint32_t)slot[k], (uint32_t)page[k]);
         int16_t item = (int16_t)MEM_R16(e);
         if (item && !(basket_menu() ? bag_thing(item) : shippable(item))) return 1;
@@ -415,6 +562,8 @@ int ship_bin_move(CPU *c) {
 
 /* entry of 800D57A4 (a0 an item: the storage it goes to, 1 the cabinet) */
 int ship_bin_kind(CPU *c) {
+    if (MEM_R16(B_OPEN) == 3 && c->r[4] == BASKET_ITEM) { c->r[2] = 1; return 1; }
+    if (shed_menu() && (c->r[4] == 63 || (int16_t)c->r[4] == SHED_THING(1))) { c->r[2] = 1; return 1; }
     if (!MEM_R16(B_OPEN) || !(basket_menu() ? bag_thing((int16_t)c->r[4]) : shippable((int16_t)c->r[4]))) return 0;
     c->r[2] = 1;
     return 1;
@@ -430,7 +579,6 @@ static int count_in(uint32_t at, int places, int16_t item) {
 }
 
 static void unship(CPU *c, int16_t item, int n) {
-    crops_shipped(item, -n);
     uint32_t price = call(c, ITEM_VALUE, (uint16_t)item, 0) * (uint32_t)n, gold = MEM_R32(SHIP_GOLD);
     MEM_W32(SHIP_GOLD, gold > price ? gold - price : 0);
     int32_t kind = (int32_t)call(c, ITEM_KIND, (uint16_t)item, 0);
@@ -444,7 +592,8 @@ static void unship(CPU *c, int16_t item, int n) {
 /* the farm's tick's end (800C1874): the bin's menu closed */
 void ship_bin_tick(CPU *c) {
     basket_tick(c);
-    if (MEM_R16(B_OPEN) != 1 || (MEM_R32(MENU_FLAGS) & MENU_OPEN)) return;
+    if ((MEM_R16(B_OPEN) != 1 && MEM_R16(B_OPEN) != 4) || (MEM_R32(MENU_FLAGS) & MENU_OPEN)) return;
+    if (MEM_R16(B_OPEN) == 4) bag_from_bin();
     int16_t seen[BIN_PLACES * 2];
     int ns = 0;
     for (int w = 0; w < 2; w++)

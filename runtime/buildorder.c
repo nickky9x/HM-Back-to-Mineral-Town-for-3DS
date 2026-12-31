@@ -34,6 +34,7 @@
 #include "psx.h"
 #include "psx_recomp.h"
 #include "text_pt.h"
+#include <stdio.h>
 
 #define BUILDINGS 5
 #define WORKS 9                    /* + the sturdy greenhouse (5), the bigger (6) and the wide's stages (7, 8) */
@@ -134,6 +135,7 @@ uint32_t build_owned(void) {
     return g_cfg.buildorder ? owned_now() : 0u;
 }
 
+int build_work_offered(void) { return gh_price_set ? work : 0; }
 static int list_lines(void) {
     n_lines = 0;
     for (int b = 0; b < BUILDINGS; b++)
@@ -161,7 +163,7 @@ static void offer_work(int w) {
     if (!gh_price_set) gh_price_orig = MEM_R32(GH_PRICE);
     gh_price_set = 1;
     MEM_W16(GH_PRICE, (uint16_t)(work_price[w][0] > 32767u ? 32767u : work_price[w][0]));
-    MEM_W16(GH_PRICE + 2u, (uint16_t)work_price[w][1]);
+    MEM_W16(GH_PRICE + 2u, (uint16_t)(g_cfg.stoneshed ? shed_wood(w) : (int)work_price[w][1]));
     MEM_W32(OFFERED, GREENHOUSE);
     MEM_W32(TEXT_ID, OFFER_TEXT + GREENHOUSE);
     work = w;
@@ -275,6 +277,17 @@ uint32_t build_label(uint32_t b) {
 void build_text_loaded(void) {
     if (g_view2_run) return;
     shop_names();
+    if (g_cfg.stoneshed && !GAME_PT && MEM_R32(0x8005E5A8u) == MEM_R32(TEXT_ID) && ((work_text && MEM_R32(TEXT_ID) == OFFER_TEXT + GREENHOUSE) || (phase == NONE && MEM_R32(AFTER_TEXT) == OFFER_NEXT && MEM_R32(TEXT_ID) >= OFFER_TEXT && MEM_R32(TEXT_ID) < OFFER_TEXT + BUILDINGS))) {
+        int w = work_text ? work : (int)MEM_R32(TEXT_ID) - OFFER_TEXT;
+        static const char *const WHAT[WIDE3 + 1] = { "The Hen House extension", "Your home extension", "The Barn extension", "Your home extension", "The Hothouse", "A sturdy greenhouse", "A bigger greenhouse", "A wide greenhouse" };
+        char t[128];
+        work_text = 0;
+        if (w >= 0 && w <= WIDE3) {
+            snprintf(t, sizeof t, "%s?\n%dG, %d lumber and\n%d stone. Is that OK?", WHAT[w], (int)(w >= STURDY ? work_price[w][0] : MEM_R16(PRICES + (uint32_t)w * 4u)), shed_wood(w), shed_stone(w));
+            put(put_words(TEXT_HEAD, t), 0xFFFF);
+        }
+        return;
+    }
     if (work_text && MEM_R32(TEXT_ID) == OFFER_TEXT + GREENHOUSE) {
         work_text = 0;
         static const char *const offer[2][WORKS] = {

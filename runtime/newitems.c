@@ -112,6 +112,11 @@ static const New news[NEW_ITEMS] = {
     [ITEM_ADZUKI] = { 79, 97, 80, 2, 0, { { 0 } }, "Adzuki beans", "Small red beans,\nthe best for sweets." },
     [ITEM_CHILI] = { 79, 97, 100, 1, 0, { { 0 } }, "Chili pepper", "A red pepper,\nvery, very hot." },
     [ITEM_SUNSWEET] = { 84, 84, 10, 0, 0, { { 0 } }, "Sunsweet flower", "An orange flower\nof Autumn." },
+    [ITEM_STONE_POST] = { 63, 97, 0, 0, 0, { { 0 } }, "Stone", "Stick it into the ground: a\nfence that does not rot.\nThe wood shed keeps it." },
+    [ITEM_BROKEN_POST] = { 373, 97, 0, 0, 0, { { 0 } }, "Broken stone", "A storm broke it.\nThe hammer clears it." },
+    [ITEM_GIANT] = { 373, 97, 0, 0, 0, { { 0 } }, "Giant crop", "Four crops grown into one." },
+    [ITEM_MYSTRILE_BELL] = { 29, 97, 0, 0, 0, { { 0 } }, "Mystrile Bell", "The animals come to you.\nThe whistle sends them out\nof their house, or in." },
+    [ITEM_HORSE_BAG] = { 98, 97, 0, 0, 0, { { 0 } }, "Horse bag", "It carries 8 things." },
 };
 /* where the texts are, in sectors from the texts' start: the dummies (the pictures have PICTURE_BLOCK), what the
  * pictures leave, two texts with nothing and 28 sectors of A_FILE.BIN with nothing, after the texts */
@@ -146,6 +151,7 @@ static void try_give(void) {
     if (!asked) return;
     asked = 0;
     if (g_view2_run || MEM_R16(ITEM_IN_HAND) || (MEM_R32(PLAYER_STATE) & NOT_NOW) || (MEM_R32(MENU_FLAGS) & 0x18000000u)) return;
+    while (next % NEW_ITEMS == ITEM_BROKEN_POST || next % NEW_ITEMS == ITEM_GIANT || next % NEW_ITEMS == ITEM_HORSE_BAG) next++;
     MEM_W16(GIVEN, NEW_ITEM + next++ % NEW_ITEMS);
     MEM_W16(GIVEN + 2, 0);
     MEM_W16(GIVEN + 4, 1);
@@ -265,7 +271,7 @@ static const New golden = { .ramp = { { 152, 124, 32 }, { 232, 208, 104 }, { 255
 #define JAR 187
 static const New plain_mayo = { .ramp = { { 152, 120, 72 }, { 212, 184, 124 }, { 244, 226, 176 } } };
 static int mayo(int id) { return id >= 136 && id <= 138 ? id - 136 : id == 229 ? 3 : id == (int)NEW_ITEM + ITEM_MAYO_P ? 4 : id == (int)NEW_ITEM + ITEM_MAYO_X ? 5 : -1; }
-int item_icon(int id) { return g_cfg.bestgoods && mayo(id) >= 0 ? JAR : egg_kind(id) >= 0 ? 232 : item_is_new(id) ? news[id - (int)NEW_ITEM].icon : id; }
+int item_icon(int id) { return g_cfg.bestgoods && ((id >= 290 && id <= 292) || id == 134) ? 232 : g_cfg.bestgoods && mayo(id) >= 0 ? JAR : egg_kind(id) >= 0 ? 232 : item_is_new(id) ? news[id - (int)NEW_ITEM].icon : id; }
 static int product(const New *n) { return n == &golden || (n >= &news[ITEM_EGG_P] && n <= &news[ITEM_YARN_X]); }
 static int stays(const New *n, uint16_t c) { return !c || (product(n) && ((c & 31) > (c >> 5 & 31) * 2 + 4 || (c & 0x7FFF) == 0x5B3C)) || (n == &news[ITEM_ELLI_LEAVES] && (c >> 10 & 31) < (c & 31) + 7); }
 /* the eggs from the golden one on (0 golden, 1 P, 2 X; egg_kind), and the stones like them (3 Agate, 4 Fluorite,
@@ -456,14 +462,11 @@ static void paint_egg(int kind, uint8_t *b) {
  * rectangles, +24 the pieces, 12 bytes each: the rectangle, the palette, x, y) */
 #include "item_art.h"
 #include "sprinkler_art.h"
-#include "finds_art.h"
-#include "crops_art.h"
 static const Art *art_of(int id) {
     if (id < (int)NEW_ITEM && !g_cfg.bestgoods) return NULL;
     for (size_t i = 0; i < sizeof ARTS / sizeof *ARTS; i++) if (ARTS[i].id == id) return &ARTS[i];
     static const struct { const uint16_t *pal; const uint8_t *dots; } OWN[] = { { SPRINKLER_PAL[0], SPRINKLER_DOTS }, { SPRINKLER_PAL[1], SPRINKLER_DOTS },
-        { SPRINKLER_PAL[2], SPRINKLER_DOTS }, { TREASURE_PAL, TREASURE_DOTS }, { FOSSIL_PAL, FOSSIL_DOTS },
-        { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { ADZUKI_PAL, ADZUKI_DOTS }, { CHILI_PAL, CHILI_DOTS } };
+        { SPRINKLER_PAL[2], SPRINKLER_DOTS } };
     unsigned k = (unsigned)(id - (int)NEW_ITEM - ITEM_SPRINKLER_1);
     if (k < sizeof OWN / sizeof *OWN && OWN[k].pal) {
         static Art own;
@@ -500,6 +503,53 @@ static void put_art(const Art *a, uint8_t *b) {
         memcpy(pack + p + 12, i ? a->broken : a->whole, 512);
     }
     for (int i = 0; i < 16; i++) put_half(pack + 16 + i * 2, a->pal[i]);
+}
+
+/* the goods and the things drawn (item_art.h); broken, the picture that was there in the nearest of its colours */
+static const Good *good_of(int id) {
+    if (id < (int)NEW_ITEM && !g_cfg.bestgoods) return NULL;
+    for (size_t i = 0; i < sizeof GOODS / sizeof *GOODS; i++) if (GOODS[i].id == id) return &GOODS[i];
+    return NULL;
+}
+static void put_good(const Good *g, uint8_t *b) {
+    uint8_t *pack = b + 256;
+    Art a;
+    uint8_t near[16] = { 0 };
+    a.id = g->id;
+    memcpy(a.pal, g->pal, sizeof a.pal);
+    memcpy(a.whole, g->dots, 512);
+    memcpy(a.broken, g->dots, 512);
+    if (pack[0] == 0x0D && g->id != NEW_ITEM + ITEM_STONE_POST && open_pack(pack)) {
+        uint32_t p = 4 + 12 + (((word(pack + 4) & 0xFFFFFF) + 3) & ~3u);
+        int broken = half(pack + p + 6) ? 0 : 1;
+        for (int i = 1; i < 16; i++) {
+            uint16_t c = half(pack + 16 + i * 2);
+            int best = 1 << 30;
+            if (!c) continue;
+            for (int k = 1; k < 16; k++) {
+                int d = 0;
+                for (int j = 0; j < 15; j += 5) { int v = (c >> j & 31) - (g->pal[k] >> j & 31); d += v * v; }
+                if (k > 1 && g->pal[k] == 0x8000 && g->pal[k - 1] == 0x8000) break;
+                if (d < best) { best = d; near[i] = (uint8_t)k; }
+            }
+        }
+        for (int i = 0; i < 512; i++) a.broken[i] = (uint8_t)(near[dots[broken][i] & 15] | near[dots[broken][i] >> 4] << 4);
+    }
+    put_art(&a, b);
+}
+/* the whole picture of a thing, 32 by 32 dots of 4 bits, and its colours */
+int item_dots(int id, uint8_t *whole, uint16_t *pal) {
+    static uint8_t raw[2352];
+    const Good *g = good_of(id);
+    uint32_t base = MEM_R32(A_FILE_LBA);
+    if (g) { memcpy(whole, g->dots, 512); memcpy(pal, g->pal, 32); return 1; }
+    if (id >= (int)NEW_ITEM || !base || !cdrom_read_sector_raw(base + (PICTURES_AT >> 11) + (uint32_t)id, raw)) return 0;
+    uint8_t *pack = raw + 24 + 256;
+    if (pack[0] != 0x0D || !open_pack(pack)) return 0;
+    uint32_t p = 4 + 12 + (((word(pack + 4) & 0xFFFFFF) + 3) & ~3u);
+    memcpy(whole, dots[half(pack + p + 6) ? 1 : 0], 512);
+    for (int i = 0; i < 16; i++) pal[i] = half(pack + 16 + i * 2);
+    return 1;
 }
 
 /* the egg-like stones: the egg, and its shards for the ground */
@@ -589,12 +639,14 @@ static void tint(int kind, uint8_t *b) {
 static int is_golden(uint32_t id) { return g_cfg.bestgoods && (id >= 227 && id <= 231); }
 /* the picture of item_icon(id) made this thing's */
 void item_paint(int id, uint8_t *b) {
-    const Art *a = art_of(id);
-    if (a) put_art(a, b);
+    const Good *g = good_of(id);
+    const Art *a = g ? NULL : art_of(id);
+    if (g) put_good(g, b);
+    else if (a) put_art(a, b);
     else if (stone_kind(id) >= 0) paint_stone(stone_kind(id), b);
     else if (egg_kind(id) >= 0) paint_egg(egg_kind(id), b);
     else if (g_cfg.bestgoods && mayo(id) >= 0) make_mayo(mayo(id), b);
-    else if (id == (int)NEW_ITEM + ITEM_SUNSWEET || id == (int)NEW_ITEM + ITEM_SUNSWEET_SEEDS) tint(id == (int)NEW_ITEM + ITEM_SUNSWEET ? 2 : 3, b);
+    else if (id == (int)NEW_ITEM + ITEM_SUNSWEET_SEEDS) tint(3, b);
     else if (item_is_new(id)) {
         paint(&news[id - (int)NEW_ITEM], b);
         if (id == (int)NEW_ITEM + ITEM_TELEPORT_STONE) halo(b);

@@ -79,7 +79,10 @@
 #define S_CARTER (S + 24)           /* 1 + the day of his last prayer */
 #define S_FORGED (S + 26)           /* the tool at Saibara's: its number, +2, how many */
 #define S_FORGE_DAY (S + 32)        /* the day it is ready */
-/* S + 34 to S + 52 are the field's level and the crops in the bin (crops.c) */
+/* S + 34 to S + 48 are the others' (KEPT_... in psx_recomp.h), good with a mark at S + 50 */
+#define S_OTHERS (S + 34)
+#define S_OTHERS_MARK (S + 50)
+#define OTHERS_MARK 0x2101u
 #define S_KEPT 60u
 #define S_OURS (S + 60)
 #define CELLS 0x8001C440u           /* 100 bytes: 1 a rock, 2 one breaking, 16 a ladder below */
@@ -119,10 +122,14 @@ static void say(const char *s) {
 #endif
 }
 
+void mine_says(const char *s) { say(s); }
+
 /* ------------------------------------------------------------------ testing (debugmode) */
 static uint32_t cheat;              /* DEBUG_... */
+int mine_sure(void) { return g_cfg.debugmode && cheat & DEBUG_SURE; }
 static int lucky(void) { return g_cfg.debugmode && cheat & DEBUG_LUCKY; }
 static int free_of_rules(void) { return g_cfg.debugmode && cheat & DEBUG_FREE; }
+int mine_free_of_rules(void) { return free_of_rules(); }
 uint32_t debug_flags(void) { return g_cfg.debugmode ? cheat : 0; }
 
 /* ------------------------------------------------------------------ a floor */
@@ -145,7 +152,13 @@ static void under_feet(int *col, int *row) {        /* the player's square, or t
 static int rocks_of(int floor) { return !floor ? 20 : floor % 5 == 0 ? 55 : floor % 3 == 0 ? 40 : 30; }
 
 #define CHEST_FLOORS 20             /* one floor in so many has one */
-#define PIT_FLOORS 6
+/* a pitfall: one floor in so many of a hundred, where Friends of Mineral Town has them */
+static int within(int f, const int16_t (*r)[2], int n) { for (int i = 0; i < n; i++) if (f >= r[i][0] && f <= r[i][1]) return 1; return 0; }
+static int pit_odds(int f, int kind) {
+    static const int16_t IN_SPRING[3][2] = { { 20, 93 }, { 101, 193 }, { 200, 248 } }, IN_LAKE[7][2] = { { 10, 68 }, { 80, 90 }, { 130, 140 }, { 150, 160 }, { 170, 180 }, { 200, 200 }, { 240, 248 } };
+    if (kind == LAKE ? !within(f, IN_LAKE, 7) || (f < 69 && f % 10 == 9) : !within(f, IN_SPRING, 3)) return 0;
+    return f < 100 ? 5 : f < 200 ? 10 : 15;
+}
 static void make_floor(void) {
     int floor = h16(S_FLOOR), kind = mine_kind(), px, py, ax = -9, ay = -9, n = 0, order[100];
     for (uint32_t i = 0; i < 100; i += 4) MEM_W32(CELLS + i, 0);
@@ -171,7 +184,7 @@ static void make_floor(void) {
             if (x > 0 && y > 0 && x < 9 && y < 9) { MEM_W8(CELLS + (uint32_t)id, LADDER); ladders++; }
         }
     if (g_cfg.minefinds && floor) {                 /* on squares with nothing: a chest, seldom, and a pitfall that is not seen */
-        int chest = !roll(CHEST_FLOORS) || lucky(), pit = floor < 250 && !roll(PIT_FLOORS);
+        int chest = !roll(CHEST_FLOORS) || lucky(), pit = (int)roll(100) < pit_odds(floor, kind) || (pit_odds(floor, kind) && cheat & DEBUG_SURE && g_cfg.debugmode);
         for (int i = n - 1; i >= 0 && (chest || pit); i--) {
             uint32_t at = CELLS + (uint32_t)order[i];
             int x = order[i] / 10, y = order[i] % 10;
@@ -518,7 +531,7 @@ static int give_bag(int id, int count) {            /* the rucksack, else the ca
 }
 
 /* The gems and the Teleport Stone are tools: in the rucksack's tools, else in the toolbox */
-static int a_tool(int id) { id -= (int)NEW_ITEM; return id == ITEM_TELEPORT_STONE || id == ITEM_GODDESS_GEM || id == ITEM_KAPPA_GEM; }
+static int a_tool(int id) { id -= (int)NEW_ITEM; return id == ITEM_TELEPORT_STONE || id == ITEM_GODDESS_GEM || id == ITEM_KAPPA_GEM || id == ITEM_MYSTRILE_BELL; }
 static int tool_at(int id) {                        /* 1 in the hand, 2 in the rucksack, 3 in the box */
     if (h16(TOOL_HAND) == id) return 1;
     for (uint32_t i = 0; i < 8; i++) if (h16(BAG_TOOLS + i * 6) == id) return 2;
@@ -556,7 +569,7 @@ static void sort_tools(void) {
         between_call(&g_cpu, DROP_PICTURE, (uint32_t)id, 0);
         bag_drop(at);
         if (!give_tool(id)) { MEM_W16(at, (uint16_t)id); MEM_W16(at + 4, 1); between_call(&g_cpu, LOAD_PICTURE, (uint32_t)id, 0); return; }
-        say(id == (int)NEW_ITEM + ITEM_TELEPORT_STONE ? "The Teleport Stone is with your tools now." : "The gem is with your tools now.");
+        say(id == (int)NEW_ITEM + ITEM_MYSTRILE_BELL ? "The bell is with your tools now." : id == (int)NEW_ITEM + ITEM_TELEPORT_STONE ? "The Teleport Stone is with your tools now." : "The gem is with your tools now.");
     }
 }
 
@@ -575,6 +588,7 @@ static void merge_jewels(void) {
     }
 }
 
+int mine_tool_there(int id) { return tool_at(id); }
 static int equipped(int item) {                     /* the tool in the hands, or on the X button (and carried) */
     if (!g_cfg.bigmine) return 0;
     int id = (int)NEW_ITEM + item, at = tool_at(id);
@@ -637,6 +651,7 @@ static void progress(int tool, int n) {
 void mine_tool_used(int tool) { if (g_cfg.bigmine && !g_view2_run && (tool == AXE || tool == ROD)) progress(tool, 1); }
 
 static void ours(void) {                             /* still instructions there: nothing yet */
+    if (MEM_R16(S_OTHERS_MARK) != OTHERS_MARK && MEM_R32(S_OURS) == CARD_MARK) for (uint32_t i = S_OTHERS; i <= S_OTHERS_MARK; i += 2) MEM_W16(i, i == S_OTHERS_MARK ? OTHERS_MARK : 0);
     if (MEM_R32(S_OURS) == CARD_MARK) return;
     for (uint32_t i = 0; i < S_KEPT; i += 4) MEM_W32(S + i, 0);
     MEM_W32(S_OURS, CARD_MARK);
@@ -646,6 +661,8 @@ static void new_day(void) {
     if (day == was) return;
     if (day < was) {                                /* another game (a diary brings its own) */
         for (uint32_t i = 0; i < S_KEPT; i += 4) MEM_W32(S + i, 0);
+        MEM_W32(HORSE_BOX + 52, 0);
+        horse_box_ours();
         was = 0;
     }
     MEM_W16(S_TODAY, (uint16_t)day);
@@ -884,6 +901,7 @@ static void full_set(void) {
     static const uint16_t more[] = { 155, 156, 157, 158, 226, 96, 97, 98, 122, 123, 124, 103 };
     int full = 0;
     for (int i = 0; i < NEW_ITEMS + (int)(sizeof more / sizeof *more); i++) {
+        if (i == ITEM_BROKEN_POST || i == ITEM_GIANT || i == ITEM_HORSE_BAG) continue;
         if (i < NEW_ITEMS && (a_tool((int)NEW_ITEM + i) || (i >= ITEM_ADZUKI_SEEDS && i <= ITEM_SUNSWEET_SEEDS))) { if (!tool_at((int)NEW_ITEM + i)) give_tool((int)NEW_ITEM + i); continue; }
         int id = i < NEW_ITEMS ? (int)NEW_ITEM + i : more[i - NEW_ITEMS];
         full |= !stored(id, i < NEW_ITEMS && only_one(id) ? 1 : 9);
@@ -993,6 +1011,13 @@ static void best_goods(void) {
     }
     say(left ? "Debug: no room for some of them." : "Debug: three of each: food in the fridge, wool and yarn in the cabinet.");
 }
+static void all_goods(void) {
+    static const uint16_t S_M_L[] = { 290, 139, 142, 136, 145, 148 };
+    int left = 0;
+    for (int k = 0; k < 18; k++) { int id = S_M_L[k / 3] + k % 3; left += !put_in(is_food(id) ? FRIDGE : CABINET, 64, id, 3); }
+    for (int id = 227; id <= 232; id++) left += !put_in(is_food(id) ? FRIDGE : CABINET, 64, id, 3);
+    if (left) say("Debug: no room for some of them.");
+}
 static void do_debug(void) {
     int what = asked, floor = h16(S_FLOOR);
     if (!what) return;
@@ -1023,12 +1048,19 @@ static void do_debug(void) {
     case DEBUG_FOOD: all_food(); break;
     case DEBUG_BLESS: for (int i = 0; i < 6; i++) if (curse_state(i) < BLESSED) curse_set(i, BLESSED); say("Debug: the six tools are blessed."); break;
     case DEBUG_PRIZE: products_prize(); say("Debug: all animals: 10 hearts, a prize, 600 hours outside."); break;
-    case DEBUG_GOODS: best_goods(); break;
+    case DEBUG_GOODS: best_goods(); all_goods(); break;
     case DEBUG_ANIMALS: farm_animals(); break;
     case DEBUG_READY: products_ready(&g_cpu); say("Debug: milk, wool and eggs are ready again."); break;
     case DEBUG_NO_ANIMALS: say(products_gone() ? "Debug: gone, but for those here: go elsewhere for them." : "Debug: no animals left."); break;
     case DEBUG_BASKET: say(basket_carried() ? "Debug: you have it already." : h16(ITEM_HAND) ? "Debug: put away what is in your hands first." : (MEM_W16(GIVEN, 100), MEM_W16(GIVEN + 2, 0), MEM_W16(GIVEN + 4, 1), between_call(&g_cpu, GIVE_ITEM, GIVEN, 0), "Debug: a basket.")); break;
     case DEBUG_REST: MEM_W16(STAMINA, MEM_R16(STAMINA_MOST)); MEM_W16(TIRED, 0); break;
+    case DEBUG_PIT: if (!mine_on()) { say("Debug: only in a mine."); break; } { int x, y; under_feet(&x, &y); MEM_W8(cell(x, y), PIT); } break;
+    case DEBUG_FINDS: give_bag((int)NEW_ITEM + ITEM_PIRATE_TREASURE, 2); give_bag((int)NEW_ITEM + ITEM_FISH_FOSSIL, 2); for (int k = 0; k < 3; k++) give_bag((int)NEW_ITEM + ITEM_ADZUKI + k, 2); break;
+    case DEBUG_ORES: for (int k = 0; k < 6; k++) { static const uint8_t ORES[6] = { 124, 123, 122, 96, 97, 98 }; put_in(CABINET, 64, ORES[k], 9); } MEM_W32(MONEY, MEM_R32(MONEY) + 100000); say("Debug: 9 of each ore in the cabinet, 100000G."); break;
+    case DEBUG_GIANT: case DEBUG_CART: case DEBUG_RIPE: giant_debug(what); break;
+    case DEBUG_SHED: case DEBUG_STORM: case DEBUG_FIELD: shed_debug(what); break;
+    case DEBUG_HORSE: case DEBUG_BAG: case DEBUG_BELL: case DEBUG_GREG: case DEBUG_WEATHER: case DEBUG_DAY: people_debug(what); break;
+    case DEBUG_SPRITES: case DEBUG_SKILL: case DEBUG_TEA: sprite_debug(what); break;
     default: if (what >= 1 << 8) { cheat ^= (uint32_t)what; } break;
     }
 }
@@ -1071,6 +1103,12 @@ static void fall(int floor) {
     MEM_W32(MINE + 1024, MEM_R32(MINE + 1024) | 0x2000u);
     mine_down();
 }
+static int special_floor(int f) {
+    int lake = mine_kind() == LAKE;
+    if (f >= 255 || (lake ? f == 8 || f == 19 || curse_here(f) >= 0 : f == 100)) return 1;
+    for (int i = 0; i < 9; i++) if ((lake ? KAPPA_FLOOR : GODDESS_FLOOR)[i] == f) return 1;
+    return 0;
+}
 static void surprises(void) {
     static int open_left;
     int x, y, floor = h16(S_FLOOR);
@@ -1078,7 +1116,12 @@ static void surprises(void) {
     if (open_left && !--open_left) for (uint32_t i = 0; i < 100; i++) if ((MEM_R8(CELLS + i) & 15) == OPENED) MEM_W8(CELLS + i, 0);
     if ((MEM_R32(PLAYER_STATE) & NOT_NOW) || MEM_R32(AREA_STEP)) return;
     if (find_square((int32_t)MEM_R32(PLAYER_POS), (int32_t)MEM_R32(PLAYER_POS + 8), &x, &y) && MEM_R8(cell(x, y)) & PIT) {
-        int n = 1 + (int)roll(5);
+        static const uint8_t COSTS[5] = { 20, 30, 40, 60, 70 };
+        int n = 1 + (int)roll(5), k = 1;
+        while (k < n && !special_floor(floor + k)) k++;     /* (never past a floor with something of its own) */
+        n = k;
+        int left = h16(STAMINA) - COSTS[n - 1];
+        MEM_W16(STAMINA, (uint16_t)(left < 1 ? 1 : left));
         char t[64];
         MEM_W8(cell(x, y), 0);
         sound(FALL_SOUND);
@@ -1124,6 +1167,7 @@ static void stacks_going(void) {
 void mine_tick(void) {
     if (g_view2_run) return;
     ours();
+    shed_prices();
     stacks_going();
     new_day();
     do_debug();
@@ -1169,6 +1213,7 @@ void mine_card_load(void) {
     for (uint32_t i = 0; i < S_KEPT; i += 4) MEM_W32(S + i, there ? MEM_R32(CARD_FILE + CARD_AT + 4 + i) : 0);
     MEM_W32(S_OURS, CARD_MARK);
     new_items_renumber();
+    if (MEM_R16(S_OTHERS_MARK) != OTHERS_MARK) for (uint32_t i = S_OTHERS; i <= S_OTHERS_MARK; i += 2) MEM_W16(i, i == S_OTHERS_MARK ? OTHERS_MARK : 0);
     MEM_W16(S_FLOOR, 0);
     MEM_W16(S_BUILT, 0);
 }

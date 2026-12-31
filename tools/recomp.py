@@ -565,7 +565,7 @@ MODULE_SITE_HOOKS = {
     # open the whole game's things (runtime/p2.c)
     # the summary page's farm score (800FB908): v0 is the sum just before it is stored at
     # 800FBDF0; the Power Berries and the Mystic Berry are added (runtime/fixes.c)
-    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); bell_tick(); horse_tick(c); p2_tick_end();',
+    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); bell_tick(); horse_tick(c); giant_tick(c); sprite_tick(c); p2_tick_end();',
                 0x800FBDEC: 'R[2] = farm_score_berries(R[2]);',
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)
@@ -577,8 +577,8 @@ MODULE_SITE_HOOKS = {
                 # villager's spot: s0 the villager, s1 the player) or at 800C9048 (800C8FA8, the
                 # villager in front: s0 the player, s1 the villager; hooked just after, 800C9050):
                 # Anna sells outfits (runtime/outfit.c)
-                0x800C88F0: 'outfit_talk_start(R[16], R[17]); curse_talk_start(R[16], R[17]); forge_talk_start(R[16], R[17]); sprinkler_talk_start(R[16], R[17]); crops_talk_start(R[16], R[17]);',
-                0x800C9050: 'outfit_talk_start(R[17], R[16]); curse_talk_start(R[17], R[16]); forge_talk_start(R[17], R[16]); sprinkler_talk_start(R[17], R[16]); crops_talk_start(R[17], R[16]);',
+                0x800C88F0: 'outfit_talk_start(R[16], R[17]); curse_talk_start(R[16], R[17]); forge_talk_start(R[16], R[17]); sprinkler_talk_start(R[16], R[17]); crops_talk_start(R[16], R[17]); horse_talk_start(R[16], R[17]); people_talk_start(R[16], R[17]);',
+                0x800C9050: 'outfit_talk_start(R[17], R[16]); curse_talk_start(R[17], R[16]); forge_talk_start(R[17], R[16]); sprinkler_talk_start(R[17], R[16]); crops_talk_start(R[17], R[16]); horse_talk_start(R[17], R[16]); people_talk_start(R[17], R[16]);',
                 # walking through crops: the player's walk's collision mask (800CB114, after the
                 # branches that join at 800CB1CC) and the field's answer for a crop (runtime/fixes.c)
                 0x800CB1CC: 'R[10] = crop_walk_mask(c, R[10], R[18], R[16], R[29]);',
@@ -781,7 +781,7 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800D6B44: 'R[5] = item_picture_at(R[5]);'
                                      0x800F7210: 'R[5] = item_picture_at(R[5]);', 0x800F7250: 'R[5] = item_picture_at(R[5]);',
                                      0x800F7864: 'R[2] = item_pieces(R[2], R[3]);'})
 # The mines of 255 floors (bigmine, runtime/mine.c)
-MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c); sprinkler_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
+MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c); sprinkler_draw(c); sprite_book_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
                                       0x80113310: 'if (mine_no_dig()) { R[2] = 0; return; }', 0x80113A20: 'if (mine_dig_item(c)) return;',
                                       0x800C541C: 'if (mine_hammer(c)) return;', 0x800CBF70: 'mine_thrown(R[5]);'})
 MODULE_SITE_HOOKS['GF_FARM'].update({0x801138FC: 'mine_down();', 0x80113118: 'mine_built();', 0x80113650: 'R[2] = mine_item_known(R[2], MEM_R16(R[29] + 40u));',
@@ -826,18 +826,19 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x8010CB6C] = 'sprite_night(c);'   # each sprite's
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010CD80] = 'sprite_update(c);'  # each sprite's frame
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801105C8] = 'sprite_pick_from(c);'  # a sprite picks its next bed ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80110658] = 'if (sprite_pick_bed(c)) return;'  # ... the nearest
-MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_face_bed(c);'  # a sprite waters the bed ahead ...
-MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'sprite_face_bed(c);'  # ... or harvests it: facing it
-SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); curse_text_loaded(); forge_text_loaded(); sprinkler_text_loaded(); crops_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_waters(c);'  # a sprite waters the bed ahead ...
+MODULE_ENTRY_HOOKS['GF_FARM'][0x80110944] = 'if (sprite_picks(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'if (sprite_harvests(c)) return;'  # ... or harvests it: facing it
+SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); curse_text_loaded(); forge_text_loaded(); sprinkler_text_loaded(); crops_text_loaded(); horse_text_loaded(); people_text_loaded(); giant_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
 ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c); sprinkler_text_tick(c); crops_text_tick(c); names_hold(c);'
 SITE_HOOKS[0x80022D44] = 'names_held();'
-SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]); forge_menu_answered(R[4]); sprinkler_menu_answered(R[4]); crops_menu_answered(R[4]);'   # a menu's answer, just stored at gp+836
+SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]); forge_menu_answered(R[4]); sprinkler_menu_answered(R[4]); crops_menu_answered(R[4]); horse_menu_answered(R[4]); people_menu_answered(R[4]);'   # a menu's answer, just stored at gp+836
 # The carpenter's building order (buildorder, runtime/buildorder.c; site hooks run after their
 # instruction): the offer's next state stored (801182EC), the building paid for (801185E4) and the
 # night it is done (8011205C: v1 = s0 - 58); its menu's text and answer with the sprites' above
 MODULE_SITE_HOOKS['GF_FARM'].update({
     0x801182EC: 'build_offer(c);',
-    0x801185E4: 'build_started(c);',
+    0x801185E4: 'shed_paid(R[16] >> 2); build_started(c);',
     0x80117F90: 'R[3] = R[2] = build_next(R[2]);',   # the shop opens: the first not built
     0x80118040: 'R[3] = build_label(R[20]) << 2;',   # ... and the extension's name
     0x8011205C: 'R[3] = build_night(c, R[3]);'})
@@ -859,9 +860,9 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 # speed (800D12B8), what an animal does next (after the draw), the farm's frame (path_tick, with the bin's below). The
 # brushing and the old age (runtime/animals.c): the nights (800DEB00, 800E06E0, 800E21E4), their caller (800CECB0) and
 # the morning's question (800CFAD0). Walking through the crops slower (slowcrops, runtime/fixes.c)
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'if (horse_whistled(R[4])) return; bell_rung(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'R[4] = bell_what(R[4]); if (horse_whistled(R[4])) return; bell_rung(c);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D12B8] = 'bell_speed(c); horse_speed(c);'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800CECB0] = 'animals_night(); horse_night(); sprinkler_night();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800CECB0] = 'animals_night(); horse_night(); giant_night(); sprinkler_night();'
 MODULE_SITE_HOOKS['GF_FARM'].update({
     0x800DF460: 'R[3] = bell_no_rest(c, R[3]);', 0x800E1030: 'R[3] = bell_no_rest(c, R[3]);', 0x800E2B7C: 'R[3] = bell_no_rest(c, R[3]);',
     0x800DEC2C: 'animal_brushed(R[16]);', 0x800E0848: 'animal_brushed(R[16]);',
@@ -873,16 +874,24 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 MODULE_SITE_HOOKS['GF_FARM'].update({
     0x8010B6B4: 'R[4] = horse_kind(R[4]);', 0x8010B728: 'R[3] = horse_kind(R[3]); horse_fresh();', 0x800BD264: 'R[3] = horse_kind(R[3]);',
     0x800BD2F4: 'R[3] = horse_kind(R[3]);', 0x800CDA9C: 'R[2] = horse_way(R[2]);', 0x800CDD48: 'R[4] = horse_door(c, R[4]);'})
-MODULE_SITE_HOOKS['GF_FARM'][0x800C8C44] = 'if (R[2]) R[2] = !horse_box_press(c, R[2]);'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3BCC] = 'if (horse_box_throw(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C73FC] = 'R[5] = bell_tool(R[5]);'
+# The shed with a place of stone (stoneshed, runtime/shed.c): it opens, the hammer's stones, the nights' rot, what the buildings take
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C84DC] = 'if (shed_open(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800DA454] = 'shed_rot(c);'
+MODULE_SITE_HOOKS['GF_FARM'][0x80118588] = 'R[2] = shed_enough(R[2]);'
+# The giant crops (soscrops, runtime/giant.c)
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D7B8C] = 'giant_before();'
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800E4078: 'giant_script();', 0x800E43EC: 'giant_script();'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C8E98] = 'if (bag_button(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C7AC0] = 'if (horse_takes_basket(c) || sprite_book_press(c)) { R[2] = 1; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3BCC] = 'sprite_ships(c); if (horse_box_throw(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B0E8] = 'horse_look();'
 # The new crops' pictures and the crops paid by their stars (soscrops, runtime/crops.c)
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800C74B4: 'R[2] = crop_seeds(R[2]);', 0x800D9510: 'R[4] = crop_looks(R[4]);', 0x800D9538: 'R[2] = crop_picture(R[2]);',
                                      0x800D9FC4: 'R[3] = crop_looks(R[3]);', 0x800DA2F8: 'R[3] = crop_picture(R[3]);'})
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3D88] = 'crops_paid();'
 # Sprinklers (sprinkler, runtime/sprinkler.c): put down as a stone, left alone by the hammer
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D736C] = 'if (sprinkler_stands(R[4])) { R[2] = 5; return; }'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800D88D0] = 'if (sprinkler_hit(c)) { R[2] = 0; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D88D0] = 'if (shed_hammer(c)) return; if (sprinkler_hit(c)) { R[2] = 0; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B8DC] = 'if (horse_waits(c)) { R[2] = 0; return; }'
 # The jukebox (F7, runtime/jukebox.c; a site hook runs after its instruction): the farm's music
 # just picked by 800BCB5C (v0, back at 800BC888 in 800BC868)
@@ -981,7 +990,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3E44] = 'if (basket_throw_in(c)) return;'
 # the places' numbers (entry of 800F7094) and the number of the place a part goes to (entry of
 # 800F87AC, after the places, the cursor and the pages)
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7AA0] = 'if (pile_amount_input(c)) { R[2] = 0; return; }'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7094] = 'if (pile_amount_number(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7094] = 'if (shed_number(c)) return; if (pile_amount_number(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F87AC] = 'pile_amount_draw(c);'
 # ... and in the rucksack's window (Triangle; site hooks run after their instruction): its buttons
 # read next (800FAE2C, a0 the pad), its frame done (800FB094), its places drawn (800FAD84)

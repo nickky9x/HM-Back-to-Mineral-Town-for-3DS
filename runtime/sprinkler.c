@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "sprinkler_art.h"
+#include "post_art.h"
 
 #define FIRST ((int)NEW_ITEM + ITEM_SPRINKLER_1)
 #define KINDS 3
@@ -45,12 +46,14 @@ static uint32_t call(CPU *c, uint32_t f, uint32_t a0, uint32_t a1, uint32_t a2, 
 static int kind_of(int id) { return id >= FIRST && id < FIRST + KINDS ? id - FIRST : -1; }
 
 /* put down with the button as a stone is (800D736C's 5) */
-int sprinkler_stands(uint32_t hand) { return kind_of((int16_t)MEM_R16(hand)) >= 0; }
+#define POST ((int)NEW_ITEM + ITEM_STONE_POST)
+#define BROKEN ((int)NEW_ITEM + ITEM_BROKEN_POST)
+int sprinkler_stands(uint32_t hand) { int id = (int16_t)MEM_R16(hand); return kind_of(id) >= 0 || id == POST; }
 
 /* the hammer on it (800D88D0: field, column, row): nothing */
 int sprinkler_hit(CPU *c) {
     uint32_t at = call(c, FIELD_AT, c->r[4], c->r[5], c->r[6], 0, 0, 0);
-    return at && kind_of((int16_t)MEM_R16(at)) >= 0;
+    return at && (kind_of((int16_t)MEM_R16(at)) >= 0 || (int16_t)MEM_R16(at) == POST || (int16_t)MEM_R16(at) == (int)NEW_ITEM + ITEM_GIANT);
 }
 
 /* ------------------------------------------------------------------ the morning */
@@ -100,9 +103,17 @@ static void send(int x, int y, int w, int h, const uint16_t *v) {
 }
 static void half(uint8_t *p, int v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static uint32_t word(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-/* a picture of our own, 32 by 32 dots, sent to the VRAM at x, y with its colours at x, pal_y, and the game's record of it (48
+/* a picture of our own, 32 by 32 dots, sent to the VRAM at x, y with its colours at 960, pal_y, and the game's record of it (48
  * bytes at rec, 200 at data): as the stone's with this one part, its foot where the stone's is */
+static int one_picture(uint32_t rec, uint32_t data, const uint8_t *from, int w, int h, int up, const uint16_t *pal, int x, int y, int pal_y);
 int own_picture(uint32_t rec, uint32_t data, const uint8_t *from, int foot, const uint16_t *pal, int x, int y, int pal_y) {
+    return one_picture(rec, data, from, 8, 32, 7 - foot, pal, x, y, pal_y);
+}
+/* ... of any size, w halfwords by h, its foot at its last row */
+int own_picture_sized(uint32_t rec, uint32_t data, const uint8_t *from, int w, int h, const uint16_t *pal, int x, int y, int pal_y) {
+    return one_picture(rec, data, from, w, h, 8 - h, pal, x, y, pal_y);
+}
+static int one_picture(uint32_t rec, uint32_t data, const uint8_t *from, int w, int h, int up, const uint16_t *pal, int x, int y, int pal_y) {
     static uint8_t stone[200];
     static int have;
     if (!have) {
@@ -111,23 +122,29 @@ int own_picture(uint32_t rec, uint32_t data, const uint8_t *from, int foot, cons
         memcpy(stone, raw + 24, sizeof stone);
         have = 1;
     }
-    uint16_t dots[8 * 32];
-    for (int i = 0; i < 8 * 32; i++) dots[i] = (uint16_t)(from[i * 2] | from[i * 2 + 1] << 8);
-    send(x, y, 8, 32, dots);
-    send(x, pal_y, 16, 1, pal);
+    static uint16_t dots[22 * 64];
+    int all = w * h;
+    if (all > (int)(sizeof dots / 2)) return 0;
+    for (int i = 0; i < all; i++) dots[i] = (uint16_t)(from[i * 2] | from[i * 2 + 1] << 8);
+    send(x, y, w, h, dots);
+    send(PLACE_X, pal_y, 16, 1, pal);
     uint8_t d[200];
     memcpy(d, stone, sizeof d);
-    half(d + 36, x); half(d + 38, y); half(d + 40, 8); half(d + 42, 32);
-    half(d + 44, x); half(d + 46, pal_y);
-    half(d + 92 + 4, -16); half(d + 92 + 6, 7 - foot);
+    half(d + 36, x); half(d + 38, y); half(d + 40, w); half(d + 42, h);
+    half(d + 44, PLACE_X); half(d + 46, pal_y);
+    half(d + 92 + 4, -w * 2); half(d + 92 + 6, up);
     for (uint32_t i = 0; i < 200; i += 4) MEM_W32(data + i, word(d + i));
     between_call(&g_cpu, OPEN_PICTURE, rec, data);
     return 1;
 }
+#define POST_REC(k) (0x80105800u + (uint32_t)(k) * 48)          /* (the instructions of 80104EC8, as crops.c: room for 8; giant.c has the others) */
+#define POST_DATA(k) (0x80105980u + (uint32_t)(k) * 200)
 static int pictures(void) {
     for (int k = 0; k < KINDS; k++)
         if (!own_picture(REC + (uint32_t)k * 48, DATA + (uint32_t)k * 200, SPRINKLER_DOTS, SPRINKLER_FOOT, SPRINKLER_PAL[k], PLACE_X, PLACE_Y, PLACE_Y + COLOURS_Y + k)) return 0;
-    return 1;
+    static const int8_t FOOT = 30;
+    return own_picture(POST_REC(0), POST_DATA(0), POST_DOTS, FOOT, POST_PAL, PLACE_X + 8, 0, PLACE_Y + COLOURS_Y + 3)
+        && own_picture(POST_REC(1), POST_DATA(1), BROKEN_POST_DOTS, FOOT, BROKEN_POST_PAL, PLACE_X + 16, 0, PLACE_Y + COLOURS_Y + 4);
 }
 
 static int there;                        /* the pictures are in the VRAM: sent again with each area and now and then (a menu or a save state may bring others) */
@@ -135,16 +152,20 @@ static int there;                        /* the pictures are in the VRAM: sent a
 /* (the area's own drawing, 800DC148) */
 void sprinkler_draw(CPU *c) {
     static int last;
+    static uint32_t last_new;
     int area = MEM_R16(AREA_KIND);
     static unsigned frames;
-    if (area != last || !(++frames & 127)) { last = area; there = 0; }
+    if (area != last || !(++frames & 127)) { last = area; there = 0; last_new = 1; }
     if ((area != FARM && area != HOTHOUSE) || g_view2_run) return;
     if (MEM_R32(0x8006C848u) & DRAW_NOT) return;
     uint32_t field = area == HOTHOUSE;
+    if (!field) giant_draw(c, last_new);
+    last_new = 0;
     int rows = field ? 32 : ROWS, cols = field ? 32 : COLS;
     for (int row = 0; row < rows; row++) for (int col = 0; col < cols; col++) {
         uint32_t at = field ? call(c, FIELD_AT, 1, (uint32_t)col, (uint32_t)row, 0, 0, 0) : FARM_FIELD + (uint32_t)(row * COLS + col) * 8;
-        int k = at ? kind_of((int16_t)MEM_R16(at)) : -1;
+        int id = at ? (int16_t)MEM_R16(at) : 0, k = kind_of(id);
+        if (id == POST) k = KINDS; else if (id == BROKEN) k = KINDS + 1;
         if (k < 0) continue;
         if (!there && !(there = pictures())) return;
         int x = col * 400 - 4050, z = 1250 - row * 400;
@@ -158,7 +179,7 @@ void sprinkler_draw(CPU *c) {
         MEM_W16(WORK + 4, (uint16_t)z);
         if (!call(c, PROJECT, WORK, WORK + 8, 0, 0, 0, 0)) continue;
         uint32_t list = MEM_R32(MEM_R32(0x8005E3C0u) + 288u) + (MEM_R32(WORK + 16) >> 2 << 2);
-        call(c, DRAW_PICTURE, list, REC + (uint32_t)k * 48, 0, 0, MEM_R16(WORK + 8), MEM_R16(WORK + 12));
+        call(c, DRAW_PICTURE, list, k >= KINDS ? POST_REC(k - KINDS) : REC + (uint32_t)k * 48, 0, 0, MEM_R16(WORK + 8), MEM_R16(WORK + 12));
     }
 }
 
@@ -184,7 +205,9 @@ void sprinkler_draw(CPU *c) {
 #define SOUND 0x8001FABCu
 #define GOOD_SOUND 19
 static const uint16_t ORE[KINDS] = { 124, 123, 122 };
-static const int PRICE[KINDS] = { 2000, 5000, 10000 };
+static const int PRICE[KINDS] = { 5000, 10000, 20000 };
+#define ADAMANTITE 98
+#define ORICHALCUM 97
 static const char *const ORE_NAME[KINDS] = { "copper", "silver", "gold" };
 static int shop, pick, line_at;          /* shop: 1 the next text, 2 shown */
 static uint32_t pad_was;
@@ -254,7 +277,7 @@ void sprinkler_text_loaded(void) {
     if (shop != 1) return;
     shop = 2;
     talk_load_arrows();
-    uint32_t at = talk_put_words(5, "A sprinkler? Bring 3 ore.| ");
+    uint32_t at = talk_put_words(5, "A sprinkler? Bring 3 ore,\n1 Adamantite and 1 Orichalcum.| ");
     line_at = (int)at;
     put_pick();
     at = talk_put_words(at + LINE + 1, " Your shop, please.");
@@ -274,10 +297,13 @@ static void make(void) {
     char t[96];
     int n = ores(ORE[pick], 0);
     if (n < ORES) { snprintf(t, sizeof t, "It takes 3 %s ore: you have %d.", ORE_NAME[pick], n); say(t); return; }
+    if (!ores(ADAMANTITE, 0) || !ores(ORICHALCUM, 0)) { say(ores(ADAMANTITE, 0) ? "It takes 1 Orichalcum too." : "It takes 1 Adamantite too."); return; }
     if ((int32_t)MEM_R32(MONEY) < PRICE[pick]) { snprintf(t, sizeof t, "It costs %dG.", PRICE[pick]); say(t); return; }
     int where = give(FIRST + pick);
     if (!where) { say("There is no room for it."); return; }
     ores(ORE[pick], ORES);
+    ores(ADAMANTITE, 1);
+    ores(ORICHALCUM, 1);
     MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)PRICE[pick]);
     between_call(&g_cpu, SOUND, GOOD_SOUND, 0);
     say(where == 1 ? "The sprinkler is in your rucksack." : "The sprinkler is in your cabinet.");
