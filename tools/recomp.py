@@ -577,8 +577,8 @@ MODULE_SITE_HOOKS = {
                 # villager's spot: s0 the villager, s1 the player) or at 800C9048 (800C8FA8, the
                 # villager in front: s0 the player, s1 the villager; hooked just after, 800C9050):
                 # Anna sells outfits (runtime/outfit.c)
-                0x800C88F0: 'outfit_talk_start(R[16], R[17]); curse_talk_start(R[16], R[17]); forge_talk_start(R[16], R[17]); sprinkler_talk_start(R[16], R[17]);',
-                0x800C9050: 'outfit_talk_start(R[17], R[16]); curse_talk_start(R[17], R[16]); forge_talk_start(R[17], R[16]); sprinkler_talk_start(R[17], R[16]);',
+                0x800C88F0: 'outfit_talk_start(R[16], R[17]); curse_talk_start(R[16], R[17]); forge_talk_start(R[16], R[17]); sprinkler_talk_start(R[16], R[17]); crops_talk_start(R[16], R[17]);',
+                0x800C9050: 'outfit_talk_start(R[17], R[16]); curse_talk_start(R[17], R[16]); forge_talk_start(R[17], R[16]); sprinkler_talk_start(R[17], R[16]); crops_talk_start(R[17], R[16]);',
                 # walking through crops: the player's walk's collision mask (800CB114, after the
                 # branches that join at 800CB1CC) and the field's answer for a crop (runtime/fixes.c)
                 0x800CB1CC: 'R[10] = crop_walk_mask(c, R[10], R[18], R[16], R[29]);',
@@ -828,10 +828,10 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x801105C8] = 'sprite_pick_from(c);'  # a sprite p
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80110658] = 'if (sprite_pick_bed(c)) return;'  # ... the nearest
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_face_bed(c);'  # a sprite waters the bed ahead ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'sprite_face_bed(c);'  # ... or harvests it: facing it
-SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); curse_text_loaded(); forge_text_loaded(); sprinkler_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
-ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c); sprinkler_text_tick(c); names_hold(c);'
+SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); curse_text_loaded(); forge_text_loaded(); sprinkler_text_loaded(); crops_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
+ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c); sprinkler_text_tick(c); crops_text_tick(c); names_hold(c);'
 SITE_HOOKS[0x80022D44] = 'names_held();'
-SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]); forge_menu_answered(R[4]); sprinkler_menu_answered(R[4]);'   # a menu's answer, just stored at gp+836
+SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]); forge_menu_answered(R[4]); sprinkler_menu_answered(R[4]); crops_menu_answered(R[4]);'   # a menu's answer, just stored at gp+836
 # The carpenter's building order (buildorder, runtime/buildorder.c; site hooks run after their
 # instruction): the offer's next state stored (801182EC), the building paid for (801185E4) and the
 # night it is done (8011205C: v1 = s0 - 58); its menu's text and answer with the sprites' above
@@ -876,6 +876,10 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 MODULE_SITE_HOOKS['GF_FARM'][0x800C8C44] = 'if (R[2]) R[2] = !horse_box_press(c, R[2]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3BCC] = 'if (horse_box_throw(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B0E8] = 'horse_look();'
+# The new crops' pictures and the crops paid by their stars (soscrops, runtime/crops.c)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800C74B4: 'R[2] = crop_seeds(R[2]);', 0x800D9510: 'R[4] = crop_looks(R[4]);', 0x800D9538: 'R[2] = crop_picture(R[2]);',
+                                     0x800D9FC4: 'R[3] = crop_looks(R[3]);', 0x800DA2F8: 'R[3] = crop_picture(R[3]);'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3D88] = 'crops_paid();'
 # Sprinklers (sprinkler, runtime/sprinkler.c): put down as a stone, left alone by the hammer
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D736C] = 'if (sprinkler_stands(R[4])) { R[2] = 5; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D88D0] = 'if (sprinkler_hit(c)) { R[2] = 0; return; }'

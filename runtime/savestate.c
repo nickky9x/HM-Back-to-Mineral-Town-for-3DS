@@ -39,6 +39,7 @@ int tastes_state_write(FILE *f);
 void tastes_state_read(FILE *f);
 void tastes_state_loaded(void);
 void horse_state_loaded(void);    /* horsebox.c */
+void crops_forget(void);          /* crops.c */
 #endif
 #include <time.h>
 #include <sys/stat.h>
@@ -416,6 +417,7 @@ void savestate_point(CPU *c) {
         tastes_state_loaded();
 #endif
         horse_state_loaded();
+        crops_forget();
         done(SS_LOADED);
         LOGI("save state: slot %d loaded (frame %llu)", status_slot + 1, (unsigned long long)frame_count());
         return;

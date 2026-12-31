@@ -74,6 +74,11 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 - **The horse goes along:** ride to town, the beach and the mountains. At a door you get off and he waits; ZL calls him,
   and with more hearts he hears it more surely and comes faster.
   He has two baskets, 8 slots of 9 each: X beside him opens them. Get off by a shipping bin and it is all shipped.
+- **Field levels,** as in Story of Seasons: Friends of Mineral Town. With a hoe at hand, ask Gotz: level 2 from the second
+  year (20,000 G), then 3 (50,000 G), 4 (100,000 G) and 5 (300,000 G), one more each year. Your crops get 1 to 5 stars, more
+  with a better field, and each star over the first is 10% more when Zack pays.
+- **Three new autumn crops** of the same game: adzuki beans, chili peppers and the sunsweet flower. Jeff sells the seeds in
+  Autumn; talk to him with a hoe at hand.
 - **Surprises in the mines:** a pitfall here and there drops you 1 to 5 floors, a floor in twenty has a treasure chest
   (press A in front of it), and the hoe brings up junk, a bit of ore and, very seldom, the Fossil of Fish (5,000 G) or
   the Pirate Treasure (10,000 G).
@@ -103,6 +108,7 @@ effect the next time the game starts, the others at once.
 | **Horse Goes Along** | Ride him in every open-air area, two baskets on his back. Left out, he is in the stable the next morning | He stays on the farm. What is in the baskets is kept |
 | **Sprinklers** | Saibara makes them, and they water every morning | He makes none, and those you have stand still |
 | **Mine Surprises** | Pitfalls, chests, junk and rare finds (with the FoMT Mine System) | As in 1.0 |
+| **SoS Crops** | Field levels, stars, and Jeff has the new seeds | Crops sell as on the disc, no new seeds. What is planted still grows |
 
 There is also a **Debug mode**, last in the list, to try everything at once. It asks for a code. You know the one.
 

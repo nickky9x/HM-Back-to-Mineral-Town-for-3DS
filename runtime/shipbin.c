@@ -303,6 +303,7 @@ static void list_add(int16_t item, int n) {
 
 /* 800F3C3C (in 800F3BCC: the bin's gold just stored, v0 the item's price, s0 the item) */
 void ship_bin_shipped(CPU *c) {
+    crops_shipped((int16_t)c->r[16], 1);
     if (!g_cfg.shipopen || closing) return;
     uint32_t gold = MEM_R32(SHIP_GOLD);
     int right = gold - c->r[2] == MEM_R32(B_GOLD);
@@ -317,6 +318,7 @@ void ship_bin_shipped(CPU *c) {
 
 /* 800F3E94 (in 800F3E44: the basket's gold just stored, s0 the item; its count not yet) */
 void ship_bin_basket(CPU *c) {
+    crops_shipped((int16_t)c->r[16], 1);             /* (it goes into the bin as its price alone) */
     if (!g_cfg.shipopen) return;
     uint32_t have = MEM_R16(BASKET), known = MEM_R16(B_BASKET_N);
     if (!have) known = 0;
@@ -428,6 +430,7 @@ static int count_in(uint32_t at, int places, int16_t item) {
 }
 
 static void unship(CPU *c, int16_t item, int n) {
+    crops_shipped(item, -n);
     uint32_t price = call(c, ITEM_VALUE, (uint16_t)item, 0) * (uint32_t)n, gold = MEM_R32(SHIP_GOLD);
     MEM_W32(SHIP_GOLD, gold > price ? gold - price : 0);
     int32_t kind = (int32_t)call(c, ITEM_KIND, (uint16_t)item, 0);

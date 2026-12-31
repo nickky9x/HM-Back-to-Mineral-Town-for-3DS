@@ -232,7 +232,7 @@ static int give(int id) {                /* 1 the rucksack, 2 the cabinet */
 void sprinkler_talk_start(uint32_t villager, uint32_t player) {
     int tool = MEM_R16(TOOL_HAND);
     shop = 0;
-    if (!g_cfg.sprinkler || g_view2_run || MEM_R16(villager) != SAIBARA || MEM_R16(player + 0x8A) || tool < 21 || tool > 25) return;
+    if (!g_cfg.sprinkler || g_view2_run || MEM_R16(villager) != SAIBARA || MEM_R16(player + 0x8A) || curse_tool(tool) != 4) return;
     pick = 0;
     for (int k = 0; k < KINDS; k++) if (ores(ORE[k], 0) >= ORES) pick = k;
     shop = 1;

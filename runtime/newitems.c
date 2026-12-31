@@ -106,6 +106,12 @@ static const New news[NEW_ITEMS] = {
     [ITEM_SPRINKLER_3] = { 58, 97, 0, 0, 0, { { 0 } }, "Gold Sprinkler", "Put it on the field.\nEvery morning it waters\n7 by 7 squares." },
     [ITEM_PIRATE_TREASURE] = { 98, 97, 10000, 0, 0, { { 0 } }, "Pirate Treasure", "A chest full of gold.\nIt sells for a fortune." },
     [ITEM_FISH_FOSSIL] = { 98, 97, 5000, 0, 0, { { 0 } }, "Fossil of Fish", "A fish of long ago,\nturned to stone.\nIt sells for a lot." },
+    [ITEM_ADZUKI_SEEDS] = { 44, 34, 0, 0, 0, { { 64, 12, 20 }, { 152, 36, 52 }, { 236, 168, 160 } }, "Adzuki seeds", "They are sown in Autumn.\nRipe in 10 days, and every\n4 days after that." },
+    [ITEM_CHILI_SEEDS] = { 44, 34, 0, 0, 0, { { 96, 0, 0 }, { 224, 32, 24 }, { 255, 184, 152 } }, "Chili pepper seeds", "They are sown in Autumn.\nRipe in 12 days, and every\n5 days after that." },
+    [ITEM_SUNSWEET_SEEDS] = { 53, 53, 0, 0, 0, { { 0 } }, "Sunsweet seeds", "A flower of Autumn.\nIt blooms in 10 days." },
+    [ITEM_ADZUKI] = { 79, 97, 80, 2, 0, { { 0 } }, "Adzuki beans", "Small red beans,\nthe best for sweets." },
+    [ITEM_CHILI] = { 79, 97, 100, 1, 0, { { 0 } }, "Chili pepper", "A red pepper,\nvery, very hot." },
+    [ITEM_SUNSWEET] = { 84, 84, 10, 0, 0, { { 0 } }, "Sunsweet flower", "An orange flower\nof Autumn." },
 };
 /* where the texts are, in sectors from the texts' start: the dummies (the pictures have PICTURE_BLOCK), what the
  * pictures leave, two texts with nothing and 28 sectors of A_FILE.BIN with nothing, after the texts */
@@ -205,13 +211,15 @@ void new_items_tick(void) {
         uint32_t to = TABLE + (NEW_ITEM + i) * 40, from = TABLE + n->like * 40u;
         for (uint32_t k = 0; k < 40; k += 4) {
             uint32_t v = MEM_R32(from + k);
+            if (k == 0 && i >= ITEM_ADZUKI_SEEDS && i <= ITEM_SUNSWEET_SEEDS) v = (v & 0xFFFFFFu) | (22 + i - ITEM_ADZUKI_SEEDS) << 24;      /* (its row of the crops: crops.c) */
             if (k == 16) v = (uint32_t)n->price << 16;                  /* not bought, sold for */
             if (k == 32 && n->stamina) v = (v & 0xFFFF0000u) | (uint8_t)n->stamina | (uint32_t)(uint8_t)n->tired << 8;
-            if (k == 12 && (i < ITEM_EGG_P || i > ITEM_YARN_X)) v = (v & 0xFFFFu) | (sprite_column[i] ? (TASTE_ROWS - TASTES) / 16 + i : 0xFFFFu) << 16;
+            if (k == 12 && (i < ITEM_EGG_P || (i > ITEM_YARN_X && i < ITEM_ADZUKI_SEEDS))) v = (v & 0xFFFFu) | (sprite_column[i] ? (TASTE_ROWS - TASTES) / 16 + i : 0xFFFFu) << 16;
             if (MEM_R32(to + k) != v) MEM_W32(to + k, v);
         }
         for (uint32_t k = 0; k < 4; k++) if (MEM_R32(rows + i * 16 + k * 4) != tastes[i][k]) MEM_W32(rows + i * 16 + k * 4, tastes[i][k]);
     }
+    crops_tick();
     try_give();
 }
 
@@ -449,13 +457,15 @@ static void paint_egg(int kind, uint8_t *b) {
 #include "item_art.h"
 #include "sprinkler_art.h"
 #include "finds_art.h"
+#include "crops_art.h"
 static const Art *art_of(int id) {
     if (id < (int)NEW_ITEM && !g_cfg.bestgoods) return NULL;
     for (size_t i = 0; i < sizeof ARTS / sizeof *ARTS; i++) if (ARTS[i].id == id) return &ARTS[i];
     static const struct { const uint16_t *pal; const uint8_t *dots; } OWN[] = { { SPRINKLER_PAL[0], SPRINKLER_DOTS }, { SPRINKLER_PAL[1], SPRINKLER_DOTS },
-        { SPRINKLER_PAL[2], SPRINKLER_DOTS }, { TREASURE_PAL, TREASURE_DOTS }, { FOSSIL_PAL, FOSSIL_DOTS } };
+        { SPRINKLER_PAL[2], SPRINKLER_DOTS }, { TREASURE_PAL, TREASURE_DOTS }, { FOSSIL_PAL, FOSSIL_DOTS },
+        { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { ADZUKI_PAL, ADZUKI_DOTS }, { CHILI_PAL, CHILI_DOTS } };
     unsigned k = (unsigned)(id - (int)NEW_ITEM - ITEM_SPRINKLER_1);
-    if (k < sizeof OWN / sizeof *OWN) {
+    if (k < sizeof OWN / sizeof *OWN && OWN[k].pal) {
         static Art own;
         own.id = (uint16_t)id;
         memcpy(own.pal, OWN[k].pal, sizeof own.pal);
@@ -565,6 +575,17 @@ static void halo(uint8_t *b) {
     put_half(pal + out[1] * 2, 0x8000 | 240 >> 3 | (238 >> 3) << 5 | (212 >> 3) << 10);
 }
 
+/* the colours of a picture, each changed as a crop's plant's (crops.c) */
+static void tint(int kind, uint8_t *b) {
+    uint8_t *pack = b + 256;
+    uint32_t p = 4;
+    for (int i = 0; i < half(pack + 2) && p + 12 < 2048 - 256; i++) {
+        uint32_t s = word(pack + p) & 0xFFFFFF;
+        if (half(pack + p + 10) == 1 && s == 32) for (uint32_t k = 0; k < 16; k++) put_half(pack + p + 12 + k * 2, crop_colour(kind, half(pack + p + 12 + k * 2)));
+        p += 12 + ((s + 3) & ~3u);
+    }
+}
+
 static int is_golden(uint32_t id) { return g_cfg.bestgoods && (id >= 227 && id <= 231); }
 /* the picture of item_icon(id) made this thing's */
 void item_paint(int id, uint8_t *b) {
@@ -573,6 +594,7 @@ void item_paint(int id, uint8_t *b) {
     else if (stone_kind(id) >= 0) paint_stone(stone_kind(id), b);
     else if (egg_kind(id) >= 0) paint_egg(egg_kind(id), b);
     else if (g_cfg.bestgoods && mayo(id) >= 0) make_mayo(mayo(id), b);
+    else if (id == (int)NEW_ITEM + ITEM_SUNSWEET || id == (int)NEW_ITEM + ITEM_SUNSWEET_SEEDS) tint(id == (int)NEW_ITEM + ITEM_SUNSWEET ? 2 : 3, b);
     else if (item_is_new(id)) {
         paint(&news[id - (int)NEW_ITEM], b);
         if (id == (int)NEW_ITEM + ITEM_TELEPORT_STONE) halo(b);

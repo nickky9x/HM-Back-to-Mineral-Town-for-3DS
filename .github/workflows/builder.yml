@@ -4,7 +4,7 @@ name: Builder
 
 on:
   push:
-    branches: [3ds, builder-test, 'v1.*']
+    branches: [3ds, builder-test, 'v1.*', 'v2.*']
   workflow_dispatch:
 
 concurrency:

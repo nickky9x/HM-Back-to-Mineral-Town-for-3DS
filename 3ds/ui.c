@@ -91,6 +91,7 @@ static Patch rules[] = {
     P(horsefree, horsefree, 1, 0, 0),
     P(sprinkler, sprinkler, 1, 0, 0),
     P(minefinds, minefinds, 1, 0, 0),
+    P(soscrops, soscrops, 1, 0, 0),
     P(pileamount, pileamount, 1, 0, 0),
     P(shipopen, shipopen, 1, 0, 0),
     P(bulkfood, bulkfood, 1, 0, 0),
@@ -2086,23 +2087,23 @@ static void page_animals(void) {
     list_end(ANIMALS);
 }
 
-static const struct { const char *name; s16 u, v; } crops[17] = {
+static const struct { const char *name; s16 u, v; } crops[19] = {
     { T(crop_turnip), 0, 23 }, { T(crop_potato), 96, 130 }, { T(crop_cucumber), 24, 23 }, { T(crop_strawberry), 0, 0 }, { T(crop_cabbage), 0, 71 }, { T(crop_tomato), 120, 130 },
     { T(crop_corn), 72, 23 }, { T(crop_onion), 0, 109 }, { T(crop_pumpkin), 24, 0 }, { T(crop_pineapple), 120, 23 }, { T(crop_eggplant), 216, 60 }, { T(crop_carrot), 96, 23 },
-    { T(crop_sweet_potato), 48, 23 }, { T(crop_spinach), 144, 23 }, { T(crop_pepper), 24, 109 }, { T(crop_grass), 72, 0 }, { T(crop_flowers), -1, 0 },
+    { T(crop_sweet_potato), 48, 23 }, { T(crop_spinach), 144, 23 }, { T(crop_pepper), 24, 109 }, { T(crop_grass), 72, 0 }, { T(crop_flowers), -1, 0 }, { "Adzuki", -1, 0 }, { "Chili", -1, 0 },
 };
 
 /* what stands on a place of the field: its crop's number, or -1; ripe, watered */
 static int crop_at(u32 at, bool *ripe, bool *wet) {
-    int type = MEM_R16(at), ground = MEM_R16(at + 2), k = type > 0 && type < 512 ? (s8)MEM_R8(0x8004B1A4u + (u32)type * 40 + 3) : -1;
+    int type = MEM_R16(at), ground = MEM_R16(at + 2), k = type > 0 && (type < 512 || item_is_new(type)) ? (s8)MEM_R8(0x8004B1A4u + (u32)type * 40 + 3) : -1;
     *wet = ground == 361 || ground == 363;
-    if (k < 0 || k > 21) return -1;
-    *ripe = MEM_R8(at + 4) >= MEM_R16(0x8004B044u + (u32)k * 16 + 2);
-    return k > 16 ? 16 : k;
+    if (k < 0 || k > 24) return -1;
+    *ripe = MEM_R8(at + 4) >= MEM_R16(MEM_R32(0x8006C864u) + (u32)k * 16 + 2);
+    return k == 22 || k == 23 ? k - 5 : k > 16 ? 16 : k;       /* (runtime/crops.c) */
 }
 
 static void page_crops(void) {
-    int all[17] = { 0 }, ready[17] = { 0 }, seen[17], n = 0, sum = 0, dry = 0, readies = 0;
+    int all[19] = { 0 }, ready[19] = { 0 }, seen[19], n = 0, sum = 0, dry = 0, readies = 0;
     char t[48];
     bool ripe = false, wet;
     draw_window(2, H_HEAD + 1, 190, H_PAGE - 2);
@@ -2140,7 +2141,7 @@ static void page_crops(void) {
         art_text(22 + i % 2 * 80, y + 17 + i / 2 * 14, 1, LEFT, SOFT, 0, key[i].s);
     }
     draw_window(194, H_HEAD + 1, 124, H_PAGE - 2);
-    for (int k = 0; k < 17; k++) if (all[k]) seen[n++] = k;
+    for (int k = 0; k < 19; k++) if (all[k]) seen[n++] = k;
     if (!n) { MENU_ICON(244, 92, 72, 0); art_text(256, 122, 1, CENTER, SOFT, 116, T(plant_something)); }
     for (int i = list_begin(CROPS, n, 34, H_HEAD + 3, Y_TABS - 3); i < n; i++) {
         int k = seen[i], ry = lists[CROPS].top + i * 34 - lists[CROPS].scroll;

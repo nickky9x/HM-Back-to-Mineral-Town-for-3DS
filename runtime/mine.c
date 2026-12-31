@@ -79,6 +79,7 @@
 #define S_CARTER (S + 24)           /* 1 + the day of his last prayer */
 #define S_FORGED (S + 26)           /* the tool at Saibara's: its number, +2, how many */
 #define S_FORGE_DAY (S + 32)        /* the day it is ready */
+/* S + 34 to S + 52 are the field's level and the crops in the bin (crops.c) */
 #define S_KEPT 60u
 #define S_OURS (S + 60)
 #define CELLS 0x8001C440u           /* 100 bytes: 1 a rock, 2 one breaking, 16 a ladder below */
@@ -536,6 +537,14 @@ static int give_tool(int id) {
     }
     return 0;
 }
+/* a bag of seeds: with those of its kind, if he has some (crops.c) */
+int mine_give_tool(int id) {
+    for (uint32_t i = 0; i < 1 + places() + 64; i++) {
+        uint32_t at = !i ? TOOL_HAND : i <= places() ? BAG_TOOLS + (i - 1) * 6 : TOOLBOX + (i - 1 - places()) * 6;
+        if (h16(at) == id && h16(at + 4) < 99) { MEM_W16(at + 4, (uint16_t)(h16(at + 4) + 1)); return 1; }
+    }
+    return give_tool(id);
+}
 static int give_kept(int id, int n) { return a_tool(id) ? give_tool(id) : give_bag(id, n); }
 
 /* one among the things (just found, or from before they were tools) goes to the tools */
@@ -875,7 +884,7 @@ static void full_set(void) {
     static const uint16_t more[] = { 155, 156, 157, 158, 226, 96, 97, 98, 122, 123, 124, 103 };
     int full = 0;
     for (int i = 0; i < NEW_ITEMS + (int)(sizeof more / sizeof *more); i++) {
-        if (i < NEW_ITEMS && a_tool((int)NEW_ITEM + i)) { if (!tool_at((int)NEW_ITEM + i)) give_tool((int)NEW_ITEM + i); continue; }
+        if (i < NEW_ITEMS && (a_tool((int)NEW_ITEM + i) || (i >= ITEM_ADZUKI_SEEDS && i <= ITEM_SUNSWEET_SEEDS))) { if (!tool_at((int)NEW_ITEM + i)) give_tool((int)NEW_ITEM + i); continue; }
         int id = i < NEW_ITEMS ? (int)NEW_ITEM + i : more[i - NEW_ITEMS];
         full |= !stored(id, i < NEW_ITEMS && only_one(id) ? 1 : 9);
     }
