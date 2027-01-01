@@ -124,6 +124,7 @@ static int32_t go(CPU *c, int d, int32_t far, int put) {
     return got;
 }
 
+static const uint8_t TURN[3] = { 2, 3, 1 };      /* which side it steps to, from the way he faced */
 static void stop(void) {
     doing = STANDS;
     MEM_W32(HORSE + 52, MEM_R32(HORSE + 52) & ~GOING);
@@ -134,7 +135,6 @@ static void move(CPU *c) {
     int kind = MEM_R16(AREA_KIND);
     if (doing == GETS_OFF) {
         if (riding()) { if (MEM_R16(DOES) != GET_OFF) doing = STANDS; return; }
-        static const uint8_t TURN[3] = { 2, 3, 1 };
         doing = STANDS;
         MEM_W16(HORSE + 44, 300);            /* what it did is over */
         for (int k = 0; k < 3 && doing == STANDS; k++) {
@@ -182,9 +182,18 @@ void horse_look(void) {
     MEM_W16(HORSE + 34, (uint16_t)way);
 }
 
-/* ... and one he may not take (800CDD48: a0 the way it faces, v1 his): he gets off */
+static void on_foot(CPU *c, int here);
+/* ... and one he may not take (800CDD48: a0 the way it faces, v1 his; v0 the way out, +0 its flags): he gets off. One that
+ * takes who walks into it, without the button (the mine's mouth), he is through at once: the hop off the horse left him short of it */
+#define WITH_BUTTON(flags) (((flags) & 0x1200) == 0x1000)
 uint32_t horse_door(CPU *c, uint32_t faces) {
     if (!free_now() || !riding() || faces != c->r[3] || MEM_R16(DOES) == GET_OFF) return faces;
+    if (!WITH_BUTTON(MEM_R16(c->r[2]))) {
+        MEM_W16(HORSE + PLACE, MEM_R16(AREA_KIND));
+        on_foot(c, 1);
+        for (int k = 0; k < 3; k++) if (go(c, (int)(faces + TURN[k]) & 3, 300, 0) >= 200) { go(c, (int)(faces + TURN[k]) & 3, ASIDE, 1); break; }
+        return faces ^ 1u;
+    }
     call(c, ACT, PLAYER, GET_OFF, 176, (uint32_t)-2);
     doing = GETS_OFF;
     from_door = (int)faces & 3;
@@ -229,9 +238,10 @@ void horse_scene_asked(CPU *c) {
 /* the farm's frame */
 void horse_tick(CPU *c) {
     static int scene, was_up, own;           /* own: he got on by himself, not put there by a scene (the race) */
+    static int meanwhile;                    /* ... while a scene waits for him with his hands free (to be spoken to, or left) */
     horse_box_tick();
-    if (!riding()) own = 0;
-    else if (!own && !was_up && !((MEM_R32(MENU_FLAGS) & MENU_ON) && (MEM_R32(FLAGS) & LED))) own = 1;
+    if (!riding()) own = meanwhile = 0;
+    else if (!own && !was_up && !((MEM_R32(MENU_FLAGS) & MENU_ON) && (MEM_R32(FLAGS) & LED))) { own = 1; meanwhile = MEM_R32(EVENT_STATE) != 0; }
     was_up = riding();
     rides_own = own;
     if (free_now() && !MEM_R32(AREA_STEP)) move(c);
@@ -240,7 +250,8 @@ void horse_tick(CPU *c) {
     if (kind == FARM || kind == STABLE) { if (g_cfg.horsefree) MEM_W16(HORSE + PLACE, (uint16_t)kind); scene = 0; return; }
     if (here) MEM_W16(HORSE + PLACE, (uint16_t)kind);
     scene = (MEM_R32(MENU_FLAGS) & MENU_ON) && (MEM_R32(FLAGS) & LED) ? scene + 1 : 0;
-    if (MEM_R32(EVENT_STATE)) scene = SCENE_FRAMES;
+    if (!MEM_R32(EVENT_STATE)) meanwhile = 0;
+    else if (!meanwhile || (MEM_R32(FLAGS) & LED)) scene = SCENE_FRAMES;
     if (here && scene < SCENE_FRAMES && g_cfg.horsefree) return;            /* (turned off on the way: on foot) */
     on_foot(c, here);
     scene = 0;
@@ -256,4 +267,17 @@ void horse_night(void) {
     MEM_W32(HORSE + 60, 0);
     MEM_W32(HORSE + 64, 600);
     MEM_W32(HORSE + 52, MEM_R32(HORSE + 52) & ~GOING);
+}
+
+/* entry of 800CBE2C (a0 a thing that flies: +2 the item, +36 where): has it hit the horse? The game looks on the farm alone. 1: it has,
+ * and it is in its bag */
+int horse_hit(CPU *c) {
+    uint32_t at = c->r[4];
+    int kind = MEM_R16(AREA_KIND);
+    if (!free_now() || riding() || kind == FARM || kind == STABLE || MEM_R16(HORSE + PLACE) != kind) return 0;
+    if (size((int32_t)MEM_R32(at + 36) - at_x()) > 260 || size((int32_t)MEM_R32(at + 44) - at_z()) > 260) return 0;
+    if (!horse_box_take(MEM_R16(at + 2))) return 0;
+    call(c, 0x8001FABCu, 19, 0, 0, 0);
+    call(c, 0x800CCBE8u, at, 0, 0, 0);
+    return 1;
 }

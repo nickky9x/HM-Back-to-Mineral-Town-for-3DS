@@ -130,33 +130,24 @@ uint32_t shed_enough(uint32_t lumber) {
 void shed_paid(uint32_t work) { (void)work; if (on()) shed_add(-shed_stone(offered())); }
 
 /* ------------------------------------------------------------------ the rocks off the farm */
-/* What lies about in each area is a list (24 bytes a thing: the kind of area, the item, flags, the place from +8), its place at
- * 8007A5C4 + n * 4 and how many things at 8007A610 + n * 2. The disc has nine stumps and one rock; Friends of Mineral
- * Town's rocks are by the mine and the hot spring: the two areas' lists go on, longer, where there is room for them */
-#define LISTS 0x8007A5C4u
-#define MANY 0x8007A610u
+/* What lies about off the farm is one table, 24 bytes a thing (the kind of area, the item, flags, the place from +8); the game walks
+ * all its 197 through from its start, so nothing may be added to it or moved away. The disc has nine stumps and one rock: two
+ * stumps are rocks here, three to seven, near to what the buildings take of each (one stone to three lumber) */
+#define STUMP 61
 #define ROCK 59
-typedef struct { uint32_t n, was, from, to; int many, more; int16_t at[3][3]; } Rocks;
-static const Rocks ROCKS[2] = {
-    { 13, 9, 0x8004FAFCu, 0x80105694u, 13, 3, { { -12680, -1752, 6000 }, { -3500, -2090, 6300 }, { -5200, -2036, 7450 } } },     /* the lake, by the mine (the farm module's instructions of 80104EC8) */
-    { 12, 11, 0x8004F9F4u, 0x8001CA80u, 12, 3, { { -6700, -1892, 3500 }, { -5300, -1892, 6200 }, { -9300, -1892, 3500 } } } };     /* the hot spring */
+static const uint32_t ROCKS[2] = { 0x8004F8BCu, 0x8004F9F4u };     /* the lists of Gotz's woods and of the hot spring */
+static const int16_t ROCK_X[2] = { -12358, -6110 };
 void shed_rocks(void) {
     if (g_view2_run) return;
-    for (int i = 0; i < 2; i++) {
-        const Rocks *r = &ROCKS[i];
-        uint32_t ptr = LISTS + r->n * 4, n = r->was + (uint32_t)r->more, last = r->to + (n - 1) * 24, now = MEM_R32(ptr);
-        int there = now == r->to && (int16_t)MEM_R16(last) == r->many && (int16_t)MEM_R16(last + 2) == ROCK && (int32_t)MEM_R32(last + 8) == r->at[r->more - 1][0];
-        if (!on()) { if (now == r->to) { if (there) for (uint32_t k = 0; k < r->was * 24; k += 4) MEM_W32(r->from + k, MEM_R32(r->to + k)); MEM_W32(ptr, r->from); MEM_W16(MANY + r->n * 2, (uint16_t)r->was); } continue; }
-        if (there || (now != r->from && now != r->to)) continue;
-        for (uint32_t k = 0; k < r->was * 24; k += 4) MEM_W32(r->to + k, MEM_R32(r->from + k));
-        for (int j = 0; j < r->more; j++) {
-            uint32_t at = r->to + (r->was + (uint32_t)j) * 24;
-            MEM_W16(at, (uint16_t)r->many); MEM_W16(at + 2, ROCK); MEM_W16(at + 4, 1087); MEM_W16(at + 6, 0);
-            for (uint32_t k = 0; k < 3; k++) MEM_W32(at + 8 + k * 4, (uint32_t)(int32_t)r->at[j][k]);
-            MEM_W32(at + 20, 0);
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t list = ROCKS[i];
+        __asm__("" : "+r"(list));
+        for (uint32_t k = 0; k < 13 - i * 2; k++) {
+            uint32_t at = list + k * 24;
+            if ((int32_t)MEM_R32(at + 8) != ROCK_X[i]) continue;
+            int id = (int16_t)MEM_R16(at + 2), want = on() ? ROCK : STUMP;
+            if ((id == ROCK || id == STUMP) && id != want) MEM_W16(at + 2, (uint16_t)want);
         }
-        MEM_W32(ptr, r->to);
-        MEM_W16(MANY + r->n * 2, (uint16_t)n);
     }
 }
 

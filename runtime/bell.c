@@ -199,18 +199,47 @@ static void bell_called(int i, uint32_t a) {
 
 /* 800D2764: a0 0 the bell rings, 1 the whistle for the dog (L), 2 the horse's (ZL). With animalcare the bell calls all who
  * are where the player is, the chickens too; with the Mystrile bell equipped 2 is a ring that sends them in or out */
-static int herd_ring;
+static int herd_ring, rung_by_whistle;
+static int has_mystrile(void) { return MEM_R16(TOOL_HAND) == NEW_ITEM + ITEM_MYSTRILE_BELL; }
+int bell_is_mystrile(void) { return has_mystrile(); }
 uint32_t bell_what(uint32_t what) {
+    int by_whistle = rung_by_whistle;
+    rung_by_whistle = 0;
     if (!g_cfg.animalcare || g_view2_run) return what;
-    herd_ring = what == 2 && MEM_R16(TOOL_HAND) == NEW_ITEM + ITEM_MYSTRILE_BELL && !MEM_R16(0x80071A8Au);
+    herd_ring = has_mystrile() && !MEM_R16(0x80071A8Au) && (what == 2 || (!what && by_whistle));
     return herd_ring ? 0 : what;
+}
+/* The ring's sound (13 of the table at 800495CC, 14 bytes each: +8 the note): the Mystrile's is the same bell, higher */
+#define RING_NOTE (0x800495CCu + 13 * 14 + 8)
+#define HIGHER 5
+static void tune(void) {
+    static int was;
+    int now = MEM_R16(RING_NOTE);
+    if (!was) was = now;
+    if (now != was && now != was + HIGHER) return;
+    MEM_W16(RING_NOTE, (uint16_t)(was + (has_mystrile() ? HIGHER : 0)));
 }
 /* 800C73FC (a1 the tool's place): the Mystrile bell is rung as the bell */
 uint32_t bell_tool(uint32_t place) {
+    tune();
+    rung_by_whistle = 0;
     if (MEM_R16(place) != NEW_ITEM + ITEM_MYSTRILE_BELL) return place;
     MEM_W16(0x8001C5B0u, BELL);
     return 0x8001C5B0u;
 }
+/* entry of 800C70CC (a0 the player, a1 what to do, a2 its picture) from the button that whistles for the horse (back at 800C96D8):
+ * with the Mystrile bell at hand he rings that, as 800C7444 has him do */
+#define RING_ACT 80u
+void bell_for_whistle(CPU *c) {
+    if (c->r[31] != 0x800C96D8u || g_view2_run || !g_cfg.animalcare || c->r[4] != 0x80071A00u || !has_mystrile() || MEM_R16(0x80071A8Au)) return;
+    tune();
+    c->r[5] = RING_ACT;
+    c->r[6] = MEM_R16(0x80071A00u + 56);
+    MEM_W32(0x80071A00u + 108, MEM_R32(0x80071A00u + 108) | 0x1800u);
+    rung_by_whistle = 1;
+}
+/* 8001FABC from there (back at 800C96F4): the whistle's own sound, 18 */
+uint32_t bell_not_whistle(uint32_t sound) { return rung_by_whistle ? 13u : sound; }
 void bell_rung(CPU *c) {
     uint32_t what = c->r[4], here = MEM_R16(AREA_KIND);
     if (!g_cfg.animalcare || g_view2_run || what) return;

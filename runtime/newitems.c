@@ -115,7 +115,7 @@ static const New news[NEW_ITEMS] = {
     [ITEM_STONE_POST] = { 63, 97, 0, 0, 0, { { 0 } }, "Stone", "Stick it into the ground: a\nfence that does not rot.\nThe wood shed keeps it." },
     [ITEM_BROKEN_POST] = { 373, 97, 0, 0, 0, { { 0 } }, "Broken stone", "A storm broke it.\nThe hammer clears it." },
     [ITEM_GIANT] = { 373, 97, 0, 0, 0, { { 0 } }, "Giant crop", "Four crops grown into one." },
-    [ITEM_MYSTRILE_BELL] = { 29, 97, 0, 0, 0, { { 0 } }, "Mystrile Bell", "The animals come to you.\nThe whistle sends them out\nof their house, or in." },
+    [ITEM_MYSTRILE_BELL] = { 29, 97, 0, 0, 0, { { 0 } }, "Mystrile Bell", "The animals come to you.\nRung with ZL, it sends them\nout of their house, or in." },
     [ITEM_HORSE_BAG] = { 98, 97, 0, 0, 0, { { 0 } }, "Horse bag", "It carries 8 things." },
 };
 /* where the texts are, in sectors from the texts' start: the dummies (the pictures have PICTURE_BLOCK), what the
@@ -500,7 +500,18 @@ static int foot(const uint8_t *px) {
     for (int k = 511; k >= 0; k--) if (px[k]) return k / 16;
     return 31;
 }
+/* ... and in the middle of its 32 rows, as the game's are: the menus draw it from its corner, whatever stands below it */
+static int to_middle(const uint8_t *from, uint8_t *to) {
+    int top = 0, low = foot(from), up;
+    while (top < low && !memcmp(from + top * 16, (const uint8_t[16]){ 0 }, 16)) top++;
+    up = (top + low - 31) / 2;
+    memset(to, 0, 512);
+    for (int y = top; y <= low; y++) memcpy(to + (y - up) * 16, from + y * 16, 16);
+    return up;
+}
 static void put_art(const Art *a, uint8_t *b) {
+    uint8_t whole[512];
+    int up = to_middle(a->whole, whole);
     uint8_t *pack = b + 256;
     int n = half(pack + 2), high = -1;
     uint32_t rects = word(b + 16), pieces = word(b + 24), p = 4 + 12 + (((word(pack + 4) & 0xFFFFFF) + 3) & ~3u);
@@ -512,13 +523,13 @@ static void put_art(const Art *a, uint8_t *b) {
         uint8_t *q = b + pieces + i * 12, *r = b + rects + half(q) * 8;
         if (half(r + 6) == 1) continue;             /* (the palette's) */
         if (half(r + 2)) { put_half(r + 4, 8); put_half(r + 6, 32); put_half(q + 4, -16); put_half(q + 6, -22); }
-        else if (high >= 0) put_half(q + 6, (int16_t)half(q + 6) + high - foot(a->whole));
+        else put_half(q + 6, (int16_t)half(q + 6) + (high >= 0 ? high - foot(whole) : up));
     }
     for (int i = 0; i < n - 1; i++, p += 12 + 512) {
         static const uint8_t HEAD[12] = { 0, 2, 0, 4, 0x40, 1, 0, 0, 8, 0, 32, 0 };        /* 512 bytes as they are, at (320, 0) */
         memcpy(pack + p, HEAD, 12);
         if (i) pack[p + 6] = 32;
-        memcpy(pack + p + 12, i ? a->broken : a->whole, 512);
+        memcpy(pack + p + 12, i ? a->broken : whole, 512);
     }
     for (int i = 0; i < 16; i++) put_half(pack + 16 + i * 2, a->pal[i]);
 }
@@ -538,7 +549,12 @@ static void put_good(const Good *g, uint8_t *b) {
     memcpy(a.pal, g->pal, sizeof a.pal);
     memcpy(a.whole, g->dots, 512);
     memcpy(a.broken, g->dots, 512);
-    if (pack[0] == 0x0D && g->id != NEW_ITEM + ITEM_STONE_POST && open_pack(pack)) {
+    if (g->id == NEW_ITEM + ITEM_STONE_POST) {      /* (it breaks as a stone does) */
+        static uint8_t stone[2352];
+        uint32_t base = MEM_R32(A_FILE_LBA);
+        pack = base && cdrom_read_sector_raw(base + (PICTURES_AT >> 11) + 58, stone) ? stone + 24 + 256 : NULL;
+    }
+    if (pack && pack[0] == 0x0D && open_pack(pack)) {
         uint32_t p = 4 + 12 + (((word(pack + 4) & 0xFFFFFF) + 3) & ~3u);
         int broken = half(pack + p + 6) ? 0 : 1;
         for (int i = 1; i < 16; i++) {

@@ -386,6 +386,8 @@ void horse_card_load(void);
 int horse_by(void);                              /* he stands by it, off its back (horse.c) */
 int horse_box_press(CPU *c, uint32_t pressed);   /* shipbin.c: the baskets' menu, a thing thrown to it, the bin */
 int horse_box_throw(CPU *c);
+int horse_box_take(int item);
+int horse_hit(CPU *c);
 void horse_box_ship(CPU *c);
 void horse_tick(CPU *c);
 void horse_night(void);
@@ -492,6 +494,9 @@ uint32_t product_like(uint32_t item);      /* the golden one it is like; any oth
 uint32_t product_grade(CPU *c, uint32_t animal, uint32_t item);
 void product_made(uint32_t to, uint32_t of);
 void product_egg_laid(CPU *c, uint32_t item);
+uint32_t vase_takes(uint32_t item);
+uint32_t vase_gives(uint32_t item);
+void product_born(uint32_t of, uint32_t young, int golden);
 uint32_t product_egg_id(uint32_t item);
 uint32_t product_egg_draw(uint32_t item);
 uint32_t product_egg_picture(uint32_t rec);
@@ -555,6 +560,7 @@ int mine_tool_there(int id);
 int mine_free_of_rules(void);
 int mine_sure(void);
 void sprite_debug(int what);
+#define KEPT_VASE 0x8001C42Eu            /* 1 the vase's flower is a sunsweet (crops.c) */
 #define KEPT_CREW 0x8001C42Cu            /* a bit a sprite: it clears the field (sprites.c) */
 typedef struct { int which, friendship, ready, skill[3], job, days; } SpriteLine;      /* job 0 none, 1 harvest, 2 water, 3 animals, 4 clear */
 SpriteLine sprite_line(int i);
@@ -601,6 +607,9 @@ void people_talk_start(uint32_t villager, uint32_t player);
 void people_text_loaded(void);
 void people_menu_answered(uint32_t answer);
 void people_debug(int what);
+int bell_is_mystrile(void);
+void bell_for_whistle(CPU *c);
+uint32_t bell_not_whistle(uint32_t sound);
 uint32_t bell_tool(uint32_t place);
 uint32_t bell_what(uint32_t what);
 void mine_reset(void);

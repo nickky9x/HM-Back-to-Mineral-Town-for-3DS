@@ -539,7 +539,7 @@ ENTRY_HOOKS[0x8002A6E4] = 'if (quick_music_held()) return;'
 ENTRY_HOOKS[0x8002194C] = 'if (g_view2_run) return;'
 # the sound effects (8001FABC: the sound in a0, keyed on by 800212A8 at once): online, the other
 # farmer's menu sounds are not heard here (runtime/p2.c, spu.c)
-ENTRY_HOOKS[0x8001FABC] = 'g_sfx_quiet = p2_sfx_quiet();'
+ENTRY_HOOKS[0x8001FABC] = 'g_sfx_quiet = p2_sfx_quiet(); if (R[31] == 0x800C96F4u) R[4] = bell_not_whistle(R[4]);'
 SITE_HOOKS[0x8001FAD8] = 'g_sfx_quiet = 0;'
 # the 2D drawing's small rooms, just set up by 8001231C / 80012598: 24000 bytes instead of 12000
 # (runtime/fixes.c)
@@ -796,7 +796,12 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800DF908: 'R[16] = product_grade(c, R[17]
                                      0x800E2354: 'R[17] = product_grade(c, R[16], R[17]);', 0x800F4490: 'R[5] = product_egg_id(R[5]);',
                                      0x800F5C74: 'R[4] = horse_shelf_drawn(product_egg_draw(R[4]));', 0x800F5CA0: 'R[5] = horse_shelf_picture(product_egg_picture(R[5]));',
                                      0x800C6024: 'product_made(R[29] + 48u, R[16]);', 0x800C6084: 'product_made(R[29] + 56u, R[16]);',
-                                     0x800C60F8: 'product_made(R[29] + 64u, R[16]);', 0x800C8B18: 'R[3] = product_like(R[3]);'})
+                                     0x800C60F8: 'product_made(R[29] + 64u, R[16]);', 0x800C8B18: 'R[3] = product_like(R[3]);',
+                                     0x800DE990: 'product_born(R[16], R[17], 0);', 0x800E0588: 'product_born(R[3], R[16], 0);',     # an animal is born, hatched
+                                     0x800D0B34: 'if (R[4]) product_born(0, R[4], (int16_t)R[2]);'})
+# the vase takes the flower of ours too, and gives it back (crops.c)
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F4B5C] = 'R[4] = vase_takes(R[4]);'
+MODULE_SITE_HOOKS['GF_FARM'][0x800C7D90] = 'R[2] = vase_gives(R[2]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F43CC] = 'product_egg_laid(c, R[4]);'
 for a in (0x800D7504, 0x800D753C, 0x800D756C, 0x800F5EE0, 0x800F6118, 0x800F6218, 0x800F62D8, 0x800F64F8, 0x800F6578, 0x800F3C9C,
           0x80111258, 0x80111400, 0x801115A8, 0x80111750, 0x8011184C, 0x80111944):
@@ -882,6 +887,7 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
     0x8010B6B4: 'R[4] = horse_kind(R[4]);', 0x8010B728: 'R[3] = horse_kind(R[3]); horse_fresh();', 0x800BD264: 'R[3] = horse_kind(R[3]);',
     0x800BD2F4: 'R[3] = horse_kind(R[3]);', 0x800BD2A0: 'horse_sends();', 0x800CDA9C: 'R[2] = horse_way(R[2]);', 0x800CDD48: 'R[4] = horse_door(c, R[4]);'})
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800C73FC] = 'R[5] = bell_tool(R[5]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C70CC] = 'bell_for_whistle(c);'
 # The shed with a place of stone (stoneshed, runtime/shed.c): it opens, the hammer's stones, the nights' rot, what the buildings take
 ENTRY_HOOKS[0x80017200] = ENTRY_HOOKS[0x80015868] = 'horse_moved(c);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F474C] = 'if (shed_hammer_outside(c)) return;'
@@ -895,6 +901,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x800D7B8C] = 'giant_before();'
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800E4078: 'giant_script();', 0x800E43EC: 'giant_script();'})
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800C8E98] = 'if (bag_button(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800C7AC0] = 'if (horse_takes_basket(c) || sprite_book_press(c)) { R[2] = 1; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800CBE2C] = 'if (horse_hit(c)) { R[2] = 1; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3BCC] = 'sprite_ships(c); if (horse_box_throw(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B0E8] = 'horse_look();'
 # The new crops' pictures and the crops paid by their stars (soscrops, runtime/crops.c)

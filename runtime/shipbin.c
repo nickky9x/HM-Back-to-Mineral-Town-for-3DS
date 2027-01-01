@@ -358,10 +358,17 @@ void horse_bag_take(int16_t item, uint16_t more, int n) {
 int horse_box_throw(CPU *c) {
     int16_t item = (int16_t)c->r[4];
     if (!g_cfg.horsefree || g_view2_run || c->r[31] != 0x800CBED4u || !bag_thing(item)) return 0;
-    horse_box_ours();
-    if (put_in(HORSE_BOX, (uint32_t)horse_bag_places(), item, 0, 1) == 0) { if (item == BASKET_ITEM) mine_says(IN_BAG); return 1; }
+    if (horse_box_take(item)) return 1;
     mine_says("The horse's bag is full: it is sold.");
     return 0;
+}
+/* one of it into the horse's bag: 0 there is no place for it */
+int horse_box_take(int item) {
+    if (!bag_thing((int16_t)item)) return 0;
+    horse_box_ours();
+    if (put_in(HORSE_BOX, (uint32_t)horse_bag_places(), (int16_t)item, 0, 1)) return 0;
+    if (item == BASKET_ITEM) mine_says(IN_BAG);
+    return 1;
 }
 
 /* the wood shed (shed.c): 5, a place of lumber and one of stone */

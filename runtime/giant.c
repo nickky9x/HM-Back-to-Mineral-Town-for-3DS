@@ -134,6 +134,19 @@ static int slot_kind[SLOTS] = { -1, -1, -1 };
 static uint8_t big[KINDS][32 * 64];
 static uint16_t big_pal[KINDS][16];
 static uint8_t have[KINDS];
+/* on the cart: where, from the cart's own place; what of it the near boards and the wheel hide is left out */
+#define LOAD_X -7
+#define LOAD_Y -10
+static int loaded;
+static const uint8_t *sunk(const uint8_t *from) {
+    static uint8_t to[32 * 64];
+    memcpy(to, from, sizeof to);
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) {
+        int cx = x - 32 + LOAD_X + CART_W * 2, cy = y + LOAD_Y;
+        if (cx >= 0 && cx < CART_W * 4 && cy >= 0 && cy < CART_H && CART_NEAR[cy][cx / 8] >> (cx & 7) & 1) to[y * 32 + x / 2] &= (uint8_t)(x & 1 ? 15 : 240);
+    }
+    return to;
+}
 static uint32_t picture(int k) {
     static const uint16_t AT[SLOTS][2] = { { 992, 0 }, { 984, 64 }, { 1000, 64 } };
     int s = -1;
@@ -146,7 +159,7 @@ static uint32_t picture(int k) {
         twice(whole, big[k]);
         have[k] = 1;
     }
-    if (!own_picture_sized(REC(2 + s), DATA(2 + s), big[k], 16, 64, big_pal[k], AT[s][0], AT[s][1], 39 + s) ) return 0;
+    if (!own_picture_sized(REC(2 + s), DATA(2 + s), loaded ? sunk(big[k]) : big[k], 16, 64, big_pal[k], AT[s][0], AT[s][1], 39 + s) ) return 0;
     slot_kind[s] = k;
     return REC(2 + s);
 }
@@ -241,25 +254,8 @@ static const uint16_t *vram_at(int x, int y, int w, int h) {
 #endif
 }
 static int team_there, wheel_at, horse_lent;
-/* its wheels turned by k eighths of the way from a spoke to the next */
-#define WHEEL_STEPS 4
-static void turned(int k, uint8_t *to) {
-    static const float AT[2][2] = { { 44.0f, 45.5f }, { 57.0f, 38.5f } }, COS[WHEEL_STEPS] = { 1, .924f, .707f, .383f }, SIN[WHEEL_STEPS] = { 0, .383f, .707f, .924f };
-    memcpy(to, CART_DOTS, sizeof CART_DOTS);
-    if (!k) return;
-    for (int w = 0; w < 2; w++) for (int y = (int)AT[w][1] - 6; y <= (int)AT[w][1] + 6; y++) for (int x = (int)AT[w][0] - 5; x <= (int)AT[w][0] + 5; x++) {
-        float u = ((float)x + .5f - AT[w][0]) / 6.0f, v = ((float)y + .5f - AT[w][1]) / 7.4f;
-        if (u * u + v * v > .5f) continue;
-        int fx = (int)(AT[w][0] + (u * COS[k] + v * SIN[k]) * 6.0f), fy = (int)(AT[w][1] + (v * COS[k] - u * SIN[k]) * 7.4f);
-        int dots = CART_DOTS[fy * CART_W * 2 + fx / 2] >> (fx & 1) * 4 & 15;
-        uint8_t *at = &to[y * CART_W * 2 + x / 2];
-        *at = (uint8_t)(x & 1 ? (*at & 15) | dots << 4 : (*at & 240) | dots);
-    }
-}
 static void cart_picture(void) {
-    static uint8_t dots[sizeof CART_DOTS];
-    turned(wheel_at, dots);
-    cart_there = own_picture_sized(REC(CART), DATA(CART), dots, CART_W, CART_H, CART_PAL, 960, 64, 37);
+    cart_there = own_picture_sized(REC(CART), DATA(CART), CART_DOTS[wheel_at], CART_W, CART_H, CART_PAL, 960, 64, 37);
 }
 /* its horse is the farm's, drawn by the game's own pictures of it in the colours of a work horse: a record of its own, its
  * colours' place moved from the horse's to ours */
@@ -293,6 +289,7 @@ static void load_cart(void) {
 }
 /* (sprinkler.c's drawing; fresh: the pictures may be gone) */
 void giant_draw(CPU *c, uint32_t fresh) {
+    if (loaded != (cart >= C_LOADED)) { loaded = cart >= C_LOADED; for (int i = 0; i < SLOTS; i++) slot_kind[i] = -1; }
     if (fresh) { for (int i = 0; i < SLOTS; i++) slot_kind[i] = -1; if (cart) load_cart(); }
     if (!MEM_R16(KEPT_GIANT) && !cart) return;
     for (int r = 0; r < ROWS - 1; r++) for (int k = 0; k < COLS - 1; k++) {
@@ -301,12 +298,12 @@ void giant_draw(CPU *c, uint32_t fresh) {
         draw(c, picture(MEM_R8(at + 4) % KINDS), k * 400 - 3850, 1250 - (r + 1) * 400, 0, 0, 0);
     }
     if (cart && cart_there) {
-        draw(c, team_there ? REC(TEAM) : 0, cart_x, cart_z, 40, -33, -4);
+        draw(c, team_there ? REC(TEAM) : 0, cart_x, cart_z, 40, -27, -4);
         if (cart == C_LIFTED) {
             int t = lift, high = 4 * t * (LIFT - t) * 46 / (LIFT * LIFT);
-            draw(c, picture(g_kind), home_x() + (cart_x - home_x()) * t / LIFT, home_z() + (cart_z - home_z()) * t / LIFT, 4 * t / LIFT, -20 * t / LIFT - high, 3);
+            draw(c, picture(g_kind), home_x() + (cart_x - home_x()) * t / LIFT, home_z() + (cart_z - home_z()) * t / LIFT, LOAD_X * t / LIFT, LOAD_Y * t / LIFT - high, 3);
         }
-        if (cart >= C_LOADED) draw(c, picture(g_kind), cart_x, cart_z, 4, -20, 2);
+        if (cart >= C_LOADED) draw(c, picture(g_kind), cart_x, cart_z, LOAD_X, LOAD_Y, 2);
         draw(c, REC(CART), cart_x, cart_z, 0, 0, 0);
     }
 }
@@ -463,7 +460,7 @@ void giant_tick(CPU *c) {
     if (cart == C_LOADED && now >= s_go) { cart = C_GOES; pay(); cart_from = cart_z; zack_from = (int32_t)MEM_R32(WHO(ZACK) + 104); team_does(WALKS_UP); }
     if (cart == C_GOES) {                       /* with Zack, who leads the horse */
         cart_z = cart_from + (int32_t)MEM_R32(WHO(ZACK) + 104) - zack_from;
-        int w = (cart_z - cart_from) / 50 % WHEEL_STEPS;
+        int w = (cart_z - cart_from) / 50 % CART_STEPS;
         if (w != wheel_at) { wheel_at = w; cart_picture(); }
     }
     if (now >= s_end) cart = C_HIDDEN;

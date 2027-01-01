@@ -200,3 +200,17 @@ void crops_menu_answered(uint32_t answer) {
     MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)price);
     between_call(&g_cpu, SOUND, GOOD_SOUND, 0);
 }
+
+/* The vase (80070D0E its flower, bit 1 of 80070D30 it is there) knows the game's flowers alone, 81-85: the sunsweet stands in it as
+ * the toy flower, whose kind it is, and is given back as itself (entry of 800F4B5C; 800C7D90) */
+#define TOY_FLOWER 84
+uint32_t vase_takes(uint32_t item) {
+    int ours = (item & 0xFFFF) == NEW_ITEM + ITEM_SUNSWEET;
+    if (!MEM_R16(0x80070D0Eu) && (MEM_R32(0x80070D30u) & 2u)) MEM_W16(KEPT_VASE, (uint16_t)ours);
+    return ours ? TOY_FLOWER : item;
+}
+uint32_t vase_gives(uint32_t item) {
+    if (item != TOY_FLOWER || !MEM_R16(KEPT_VASE)) return item;
+    MEM_W16(KEPT_VASE, 0);
+    return NEW_ITEM + ITEM_SUNSWEET;
+}

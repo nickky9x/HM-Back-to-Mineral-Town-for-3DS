@@ -1070,7 +1070,7 @@ uint32_t season_name_x(uint32_t season, uint32_t x) {
  * hands hold one.
  *   R2 with something held puts it at the rucksack's last place (800CB618 asks whether that place is
  *   free, 800CB674; at the end of the animation 800C6328 copies the hands there): an item with a pile
- *   of its own that is not full goes on the pile. R2 with empty hands takes the first place whole
+ *   of its own that is not full goes on the pile, which then is the last one. R2 with empty hands takes the first place whole
  *   (800C9DE8, back at 800C8F44): one stays in the hands, the rest goes back to the first place.
  *   The storage menus (cabinet, fridge: 800F7D34 moves between two places, a0 / a2 the slot and page
  *   from, a1 / a3 to; slot 0 the hands, 1-8 the rucksack, 9-16 the storage's page; 800F82FC the
@@ -1234,6 +1234,8 @@ uint32_t bag_stack_put(CPU *c, uint32_t places) {
     int16_t item = (int16_t)MEM_R16(c->r[17] + 0x8A);
     if (pictures_count(pictures_of(c, item), item) > 1)    /* the hands are emptied next */
         game_call(c, PICTURE_OUT, (uint32_t)(int32_t)item, 0, 0, 0);
+    /* and the pile goes after the others, as a thing by itself does: R2 again takes the next one, not this for ever */
+    for (uint32_t end = c->r[17] + 0xC0 + 8 * 6; e + 6 < end && MEM_R16(e + 6); e += 6) place_swap(e, e + 6);
     return (uint32_t)-8;
 }
 

@@ -57,6 +57,14 @@ uint32_t product_grade(CPU *c, uint32_t a, uint32_t item) {
     return (debug_flags() & DEBUG_LUCKY) || between_call(c, RANDOM, 255, 0) == 0 ? p + 1 : p;
 }
 
+/* Born of an animal that won its festival (800DE990 a calf, 800E0588 a lamb: of is its mother), or hatched from an egg of such a hen's
+ * (800D0B34: of 0, and golden what the incubator kept of the egg: 1 a golden one, or ours): one to five hearts from the start */
+#define HEART 26
+void product_born(uint32_t of, uint32_t young, int golden) {
+    if (!g_cfg.bestgoods || g_view2_run || !young || !(of ? MEM_R32(of + FLAGS) & PRIZE : golden == 1)) return;
+    MEM_W16(young + HEARTS, (uint16_t)((between_call(&g_cpu, RANDOM, 5, 0) % 5 + 1) * HEART));
+}
+
 /* what a machine makes of the thing just given to it: the same grade (to: where the game put its own) */
 void product_made(uint32_t to, uint32_t of) {
     int k = grade_of(of);
