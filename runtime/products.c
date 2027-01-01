@@ -175,64 +175,48 @@ void pasture_card_load(void) {
     for (uint32_t i = 0; i < HOURS_LONG; i += 4) MEM_W32(HOURS + i, there ? MEM_R32(CARD + CARD_AT + 4 + i) : 0);
     MEM_W32(HOURS + HOURS_LONG, MARK);
 }
-/* An egg on the ground is drawn (800F5C74, a0 its number; 800F5CD4 it is done): the golden one's picture, which the
- * area has, for the three, each with a palette of its own. The palettes go to the last row of the video memory, or to
- * the first below the pictures shown, which the game's areas leave empty; where neither is, the white egg is tinted:
- * its rectangle (0x64) is all there is in the frame's primitives since */
-#define PRIM_AT 0x800A4060u
-#define PALETTES 3
-static const uint16_t SPOT[2][2] = { { 960, 511 }, { 960, 256 } };
-static uint16_t rich[PALETTES * 16];
-static int kind_now = -1, spot = -1, have_rich, tinted;
-static uint32_t tint_from;
-static const uint16_t *vram_row(int x, int y, int w) {
-#ifdef __3DS__
-    return gpu_vram_rect(x, y, w, 1) + y * 1024 + x;
-#else
-    return gpu_vram() + y * 1024 + x;
-#endif
-}
+/* An egg on the ground is drawn (800F5C74, a0 its number; 800F5CA0 with a record of the area's pictures): the area only
+ * has the game's two, the white and the golden one. Ours are the goods' own pictures (item_art.h), 16 dots by 18 of each, in
+ * the video memory the coop leaves empty */
 int egg_kind(int id) {
     int k = grade_of((uint32_t)id);
     return k == 0 || k == 1 ? k + 1 : id == 232 && g_cfg.bestgoods ? 0 : -1;
 }
-/* the palettes' place, where they are or can go; -1 none */
-static int find_spot(void) {
-    for (int s = 0; s < 2; s++) {
-        const uint16_t *v = vram_row(SPOT[s][0], SPOT[s][1], sizeof rich / 2);
-        if (have_rich && !memcmp(v, rich, sizeof rich)) return s;
-        int empty = 1;
-        for (unsigned i = 0; i < sizeof rich / 2; i++) empty &= !v[i];
-        if (empty) return s;
-    }
-    return -1;
+#define EGGS 6
+#define EGG_REC 0x801061A0u                /* (between crops.c's tables): one record, filled for each egg drawn */
+#define EGG_DATA 0x801061D0u
+#define COOP_KIND 4
+#define EGG_TOP 13
+#define EGG_HIGH 18
+static int egg_now = -1, egg_area = -1;
+static uint8_t egg_there[EGGS];
+static int egg_of(int id) {
+    if (!g_cfg.bestgoods || MEM_R16(KIND_NOW) != COOP_KIND) return -1;
+    int k = grade_of((uint32_t)id);
+    return id >= 290 && id <= 292 ? id - 290 : id == 232 ? 3 : egg_kind(id) >= 0 ? 4 + k : -1;
 }
 uint32_t product_egg_draw(uint32_t item) {
-    kind_now = egg_kind((int)item);
-    if (kind_now < 0) return item;
-    tint_from = MEM_R32(PRIM_AT);
-    spot = find_spot();
-    tinted = spot < 0;
-    return tinted ? 290 : 232;
+    egg_now = egg_of((int)item);
+    return egg_now >= 0 || egg_kind((int)item) > 0 ? 290 : item;
 }
-void product_egg_drawn(void) {
-    static const uint32_t tints[3] = { 0x643E7886u, 0x64667E82u, 0x64504290u };        /* blue, green, red */
-    int k = kind_now;
-    kind_now = -1;
-    if (k < 0 || MEM_R32(PRIM_AT) <= tint_from || MEM_R8(tint_from + 7) != 0x64) return;
-    if (tinted) { MEM_W32(tint_from + 4, tints[k]); return; }
-    int at = MEM_R16(tint_from + 14);
-    if (!have_rich) {
-        uint16_t own[16];
-        memcpy(own, vram_row((at & 63) * 16, at >> 6, 16), sizeof own);
-        for (int i = 0; i < PALETTES; i++) egg_colours(i, own, rich + i * 16);
-        have_rich = 1;
+uint32_t product_egg_picture(uint32_t rec) {
+    static const uint16_t AT[EGGS][2] = { { 984, 0 }, { 988, 0 }, { 976, 32 }, { 980, 32 }, { 984, 32 }, { 988, 32 } };
+    static const uint16_t ID[EGGS] = { 290, 291, 292, 232, NEW_ITEM + ITEM_EGG_P, NEW_ITEM + ITEM_EGG_X };
+    static unsigned drawn;
+    static uint32_t made[EGGS][62];
+    int k = egg_now, area = (int16_t)MEM_R16(KIND_NOW);
+    if (k < 0) return rec;
+    egg_now = -1;
+    if (area != egg_area || !(++drawn & 1023)) { memset(egg_there, 0, sizeof egg_there); egg_area = area; }    /* (a menu or a save state may have been over them) */
+    if (!egg_there[k]) {
+        uint8_t whole[512], dots[EGG_HIGH * 8];
+        uint16_t pal[16];
+        if (!item_dots(ID[k], whole, pal)) return rec;
+        for (int y = 0; y < EGG_HIGH; y++) memcpy(dots + y * 8, whole + (y + EGG_TOP) * 16 + 4, 8);
+        egg_there[k] = (uint8_t)own_picture_sized(EGG_REC, EGG_DATA, dots, 4, EGG_HIGH, pal, AT[k][0], AT[k][1], 42 + k);
+        for (uint32_t i = 0; i < 62; i++) made[k][i] = MEM_R32(EGG_REC + i * 4);
     }
-    if (memcmp(vram_row(SPOT[spot][0], SPOT[spot][1], sizeof rich / 2), rich, sizeof rich)) {
-        gpu_write_gp0(0xA0000000u);
-        gpu_write_gp0((uint32_t)SPOT[spot][1] << 16 | SPOT[spot][0]);
-        gpu_write_gp0(1u << 16 | sizeof rich / 2);
-        for (unsigned i = 0; i < sizeof rich / 2; i += 2) gpu_write_gp0(rich[i] | (uint32_t)rich[i + 1] << 16);
-    }
-    MEM_W16(tint_from + 14, (uint16_t)(SPOT[spot][1] << 6 | (SPOT[spot][0] / 16 + k)));
+    if (!egg_there[k]) return rec;
+    for (uint32_t i = 0; i < 62; i++) MEM_W32(EGG_REC + i * 4, made[k][i]);
+    return EGG_REC;
 }

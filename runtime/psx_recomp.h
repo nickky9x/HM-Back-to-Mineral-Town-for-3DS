@@ -487,7 +487,9 @@ void product_made(uint32_t to, uint32_t of);
 void product_egg_laid(CPU *c, uint32_t item);
 uint32_t product_egg_id(uint32_t item);
 uint32_t product_egg_draw(uint32_t item);
-void product_egg_drawn(void);
+uint32_t product_egg_picture(uint32_t rec);
+int item_has_art(int id);
+void sprite_held(CPU *c);
 void products_tick(void);
 void title_logo(CPU *c);                   /* the title's logo on its way to the video memory (newitems.c) */
 #define NEW_RECIPES 5

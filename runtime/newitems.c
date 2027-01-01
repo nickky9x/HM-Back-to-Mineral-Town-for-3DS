@@ -511,6 +511,7 @@ static const Good *good_of(int id) {
     for (size_t i = 0; i < sizeof GOODS / sizeof *GOODS; i++) if (GOODS[i].id == id) return &GOODS[i];
     return NULL;
 }
+int item_has_art(int id) { return good_of(id) != NULL; }
 static void put_good(const Good *g, uint8_t *b) {
     uint8_t *pack = b + 256;
     Art a;

@@ -437,24 +437,27 @@ static void stand(CPU *c, uint32_t rec) {
     c->lo = lo;
 }
 static void step_to(int i, int phase) { MEM_W16(PHASE(i), (uint16_t)phase); MEM_W16(WAITED(i), 0); }
-/* a thing over its head: the area has the pictures of what its animals give (801110CC), not of what the makers make of
- * it: ours then, in up to 4 places */
-#define HELD_DATA(k) (0x8001CD00u + (uint32_t)(k) * 200u)        /* (the sprinklers' place: they are not here) */
+/* a thing over its head (801110CC, a0 the sprite, its picture not there yet): the area has the game's pictures of what its
+ * animals give, and none of what the makers make of it: ours then, in up to 4 places (the rest as the game's) */
+#define HELD_DATA(k) ((k) ? 0x80106AA0u + (uint32_t)((k) - 1) * 200u : 0x801062A0u)        /* (between crops.c's tables, and after them) */
 #define HELD_FOOT 40
-static void hold(uint32_t rec, int item) {
-    static int owner[4] = { -1, -1, -1, -1 };
-    int me = index_of(rec), k = -1;
+static int is_made(int item) { for (unsigned i = 0; i < sizeof MADE / sizeof *MADE; i++) if (item == MADE[i][1]) return 1; return 0; }
+static int held_place[4] = { -1, -1, -1, -1 };
+static void held_picture(uint32_t rec) {
+    static const uint16_t AT[4][2] = { { 1008, 0 }, { 1016, 0 }, { 1008, 32 }, { 1016, 32 } };
+    int me = index_of(rec), item = MEM_R16(rec + 182), k = -1;
     uint8_t dots[512];
     uint16_t pal[16];
-    MEM_W16(rec + 182, (uint16_t)item);
-    MEM_W32(rec + 220, 0);
-    if (!item || made_row((uint32_t)item) >= 0 || !animals_kind(MEM_R16(AREA_KIND)) || !in_view(rec)) return;
-    for (int i = 0; i < 4; i++) if (owner[i] == me) k = i;
-    for (int i = 0; i < 4 && k < 0; i++) if (owner[i] < 0 || MEM_R16(PHASE(owner[i])) < MADE_IT) k = i;
+    if (me < 0 || !item || !in_view(rec) || !(animals_kind(MEM_R16(AREA_KIND)) || MEM_R16(AREA_KIND) == FARM_KIND)) return;
+    if (!is_made(item) && !(made_row((uint32_t)item) >= 0 && item_has_art(item))) return;
+    for (int i = 0; i < 4; i++) if (held_place[i] == me) k = i;
+    for (int i = 0; i < 4 && k < 0; i++) { uint32_t o = held_place[i] < 0 ? 0 : sprite(held_place[i]); if (!o || !MEM_R16(o + 182) || !MEM_R32(o + 220) || !in_view(o)) k = i; }
     if (k < 0 || !item_dots(item, dots, pal)) return;
-    owner[k] = me;
-    own_picture(rec + 200, HELD_DATA(k), dots, HELD_FOOT, pal, 960 + k * 8, 0, 32 + k);
+    held_place[k] = me;
+    own_picture(rec + 200, HELD_DATA(k), dots, HELD_FOOT, pal, AT[k][0], AT[k][1], 48 + k);
 }
+void sprite_held(CPU *c) { if (!g_view2_run && !MEM_R32(c->r[4] + 220)) held_picture(c->r[4]); }
+static void hold(uint32_t rec, int item) { MEM_W16(rec + 182, (uint16_t)item); MEM_W32(rec + 220, 0); held_picture(rec); }
 /* another one is at that maker */
 static int maker_taken(int me, int kind) {
     for (int i = 0; i < SPRITE_COUNT; i++) if (i != me && MEM_R16(PHASE(i)) == MAKING && of_kind((uint32_t)first_item(i)) == kind) return 1;

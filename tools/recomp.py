@@ -793,7 +793,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7230] = 'R[4] = item_piece(R[4]);'
 # machines make of them, an egg laid; elsewhere the game is told of the golden one
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800DF908: 'R[16] = product_grade(c, R[17], R[16]);', 0x800E14B0: 'R[17] = product_grade(c, R[16], R[17]);',
                                      0x800E2354: 'R[17] = product_grade(c, R[16], R[17]);', 0x800F4490: 'R[5] = product_egg_id(R[5]);',
-                                     0x800F5C74: 'R[4] = horse_shelf_drawn(product_egg_draw(R[4]));', 0x800F5CA0: 'R[5] = horse_shelf_picture(R[5]);', 0x800F5CD4: 'product_egg_drawn();',
+                                     0x800F5C74: 'R[4] = horse_shelf_drawn(product_egg_draw(R[4]));', 0x800F5CA0: 'R[5] = horse_shelf_picture(product_egg_picture(R[5]));',
                                      0x800C6024: 'product_made(R[29] + 48u, R[16]);', 0x800C6084: 'product_made(R[29] + 56u, R[16]);',
                                      0x800C60F8: 'product_made(R[29] + 64u, R[16]);', 0x800C8B18: 'R[3] = product_like(R[3]);'})
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F43CC] = 'product_egg_laid(c, R[4]);'
@@ -832,6 +832,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x80110944] = 'if (sprite_picks(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010FBC4] = 'if (sprite_gathers(c, 0x8010FBC4u)) return;'  # the milk, the wool ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010FEF8] = 'if (sprite_gathers(c, 0x8010FEF8u)) return;'  # ... and the eggs, to the makers
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010F8E4] = 'if (sprite_feeds(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x801110CC] = 'sprite_held(c);'  # what a sprite holds up
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010D314] = 'sprite_away(c);'  # a sprite out of sight
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'if (sprite_harvests(c)) return;'  # ... or harvests it: facing it
 SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); curse_text_loaded(); forge_text_loaded(); sprinkler_text_loaded(); crops_text_loaded(); horse_text_loaded(); people_text_loaded(); giant_text_loaded(); gift_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
