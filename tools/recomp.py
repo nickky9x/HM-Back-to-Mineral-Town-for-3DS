@@ -780,7 +780,8 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x800C8D9C] = 'if (curse_switch()) return;'
 # pieces of 80 pictures, their texts' place, and the dish that is one of them
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800D6B44: 'R[5] = item_picture_at(R[5]);', 0x800F6AA0: 'R[5] = item_picture_at(R[5]);',
                                      0x800F7210: 'R[5] = item_picture_at(R[5]);', 0x800F7250: 'R[5] = item_picture_at(R[5]);',
-                                     0x800F7864: 'R[2] = item_pieces(R[2], R[3]);'})
+                                     0x800F7864: 'R[2] = item_pieces(R[2], R[3]);',
+                                     0x800F6C28: 'menu_picture_places(R[10], R[16]);'})
 # The mines of 255 floors (bigmine, runtime/mine.c)
 MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c); sprinkler_draw(c); sprite_book_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
                                       0x80113310: 'if (mine_no_dig()) { R[2] = 0; return; }', 0x80113A20: 'if (mine_dig_item(c)) return;',

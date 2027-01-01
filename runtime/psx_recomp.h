@@ -529,6 +529,7 @@ void new_items_tick(void);
 uint32_t item_picture_at(uint32_t at);
 uint32_t item_text_at(uint32_t file, uint32_t at);
 uint32_t item_pieces(uint32_t more, uint32_t next);
+void menu_picture_places(uint32_t rec, uint32_t at);
 uint32_t item_piece(uint32_t first);
 void new_item_sector(uint32_t lba, uint8_t *raw);
 #define NEW_ITEM_BEYOND 400000u                  /* sectors past the end of every disc */

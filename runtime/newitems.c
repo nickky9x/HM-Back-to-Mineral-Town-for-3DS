@@ -258,6 +258,24 @@ static int some_kept(void) {
 uint32_t item_pieces(uint32_t more, uint32_t next) { return (int16_t)next == 400 && some_kept() ? 1u : more; }
 uint32_t item_piece(uint32_t first) { return (int16_t)first == 400 ? NEW_ITEM : first; }
 
+/* 800F6C28: a menu loads the picture of one thing by itself (800F6A24, what was not kept anywhere when it opened: the
+ * shed's stone). The game notes its size alone there, and what goes from the menu to the hands was drawn from its
+ * corner, to the right and below; here as the pieces do (800F7458: where it stands, and the broken picture).
+ * rec: the menu's record of it; at: the tables of the picture (80015704) */
+void menu_picture_places(uint32_t rec, uint32_t at) {
+    uint32_t rects = MEM_R32(at + 28), parts = MEM_R32(at + 32), frames = MEM_R32(at + 36), list = MEM_R32(at + 40), cells = MEM_R32(at + 44);
+    for (uint32_t k = 0; k < 2; k++) {
+        uint32_t h = MEM_R16(cells + MEM_R16(list + 2 + k * 4));
+        if (h > 0xFFFD) continue;
+        uint32_t e = parts + h * 4, f = frames + MEM_R16(e + 2) + (uint32_t)((int16_t)MEM_R16(e) * 12 - 12), r = rects + MEM_R16(f) * 8;
+        MEM_W16(rec + 8 + k * 4, (uint16_t)(MEM_R16(r + 4) << 2));
+        MEM_W16(rec + 10 + k * 4, MEM_R16(r + 6));
+        MEM_W16(rec + 16 + k * 4, MEM_R16(f + 4));
+        MEM_W16(rec + 18 + k * 4, MEM_R16(f + 6));
+        if (k) { MEM_W16(rec + 4, MEM_R16(rec)); MEM_W16(rec + 6, (uint16_t)(MEM_R16(rec + 2) + 32)); }
+    }
+}
+
 /* ------------------------------------------------------------------ the sectors */
 static uint16_t half(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t word(const uint8_t *p) { return half(p) | (uint32_t)half(p + 2) << 16; }
