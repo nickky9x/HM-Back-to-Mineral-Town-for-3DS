@@ -31,6 +31,7 @@
 #define LED 0x00800000u                  /* a scene has him */
 #define FARM 1
 #define STABLE 3
+#define BEACH 44
 #define GET_OFF 58u
 #define ACT 0x800C70CCu                  /* a0 the player, a1 what to do, a2 its picture, a3 -2 */
 #define PUT_DOWN 0x800CF314u             /* the horse a0 to the area at a1 and the place at a2 */
@@ -58,11 +59,25 @@ static void call(CPU *c, uint32_t f, uint32_t a0, uint32_t a1, uint32_t a2, uint
     c->lo = lo;
 }
 
+static int horse_sent;                   /* its pictures are in this area's video memory */
 /* the kind of the area shown, as the horse's pictures are asked for: the farm's where it is, or comes along */
 uint32_t horse_kind(uint32_t kind) {
     if (!free_now() || kind == FARM || kind == STABLE || !open_air((int)MEM_R32(AREA))) return kind;
-    return riding() || MEM_R16(HORSE + PLACE) == kind ? FARM : kind;
+    return riding() || MEM_R16(HORSE + PLACE) == kind ? kind == BEACH ? STABLE : FARM : kind;
 }
+/* Its pictures' place, (576, 0) 128 by 255, is the beach's own there (Zack's door): moved to (704, 256), which that area leaves empty,
+ * as the game moves them in the stable (entry of 80017200 and 80015868, a1, a2 the pictures', a3, sp + 16 the colours'). Elsewhere
+ * that place keeps 50 things packed for the scenes 351-400 (800E351C); gone, they are read from the disc as the others */
+void horse_moved(CPU *c) {
+    if ((c->r[31] != 0x800BD320u && c->r[31] != 0x8010B74Cu) || MEM_R16(AREA_KIND) != BEACH || g_view2_run) return;
+    c->r[5] = 128;
+    c->r[6] = 256;
+    c->r[7] = 128;
+    MEM_W32(c->r[29] + 16, 256);
+}
+void horse_scenes_kept(void) { horse_sent = 0; }     /* 800E3CDC: they are put there, with each area */
+void horse_sends(void) { horse_sent = MEM_R16(AREA_KIND) != BEACH && MEM_R16(AREA_KIND) != STABLE; }
+int horse_over_scenes(void) { return horse_sent && !g_view2_run; }
 
 /* a way out he comes to on horseback (800CDA9C: v0 the area behind): 0 lets him through */
 uint32_t horse_way(uint32_t to) { return free_now() && open_air((int16_t)to) ? 0 : to; }
@@ -163,7 +178,7 @@ int horse_whistled(uint32_t what) {
 /* it is about to be drawn (8010B0E8): the picture of its going */
 void horse_look(void) {
     if (!free_now() || (doing != STEPS_ASIDE && doing != COMES)) return;
-    MEM_W16(HORSE + 36, doing == COMES ? 2 : 1);
+    MEM_W16(HORSE + 36, 3);
     MEM_W16(HORSE + 34, (uint16_t)way);
 }
 
@@ -192,6 +207,25 @@ int horse_by(void) {
     return size(dx) + size(dz) < 800 && dx * DX[d] + dz * DZ[d] > 0;
 }
 
+/* off its back at once, for a scene: he stands (ACT leaves him busy with what never ends: a scene's first step waited for him for ever) */
+#define BUSY_ACT 0x20000000u
+#define IDLE 0x04000000u
+#define EVENT_STATE 0x800742ACu          /* word: 0 no event, 1 it runs */
+static void on_foot(CPU *c, int here) {
+    MEM_W32(FLAGS, MEM_R32(FLAGS) & ~(RIDING | 0x80u));
+    if (here) call(c, PUT_DOWN, HORSE, PLAYER + 252u, PLAYER + 256u, 0);
+    call(c, ACT, PLAYER, 1, MEM_R16(WAY), (uint32_t)-2);
+    call(c, TRAIL, PLAYER, 0, 0, 0);
+    MEM_W32(FLAGS, (MEM_R32(FLAGS) & ~BUSY_ACT) | IDLE);
+}
+/* entry of 800F12D0, a scene is asked for: on foot before it begins (on the farm the game's own way) */
+static int rides_own;
+void horse_scene_asked(CPU *c) {
+    int kind = MEM_R16(AREA_KIND);
+    if (!free_now() || !riding() || !rides_own || MEM_R32(AREA_STEP) || kind == FARM || kind == STABLE || !open_air((int)MEM_R32(AREA))) return;
+    MEM_W16(HORSE + PLACE, (uint16_t)kind);
+    on_foot(c, 1);
+}
 /* the farm's frame */
 void horse_tick(CPU *c) {
     static int scene, was_up, own;           /* own: he got on by himself, not put there by a scene (the race) */
@@ -199,17 +233,16 @@ void horse_tick(CPU *c) {
     if (!riding()) own = 0;
     else if (!own && !was_up && !((MEM_R32(MENU_FLAGS) & MENU_ON) && (MEM_R32(FLAGS) & LED))) own = 1;
     was_up = riding();
+    rides_own = own;
     if (free_now() && !MEM_R32(AREA_STEP)) move(c);
     if (g_view2_run || MEM_R16(HORSE) != GROWN || !own || MEM_R32(AREA_STEP)) { scene = 0; return; }
     int kind = MEM_R16(AREA_KIND), here = open_air((int)MEM_R32(AREA));
     if (kind == FARM || kind == STABLE) { if (g_cfg.horsefree) MEM_W16(HORSE + PLACE, (uint16_t)kind); scene = 0; return; }
     if (here) MEM_W16(HORSE + PLACE, (uint16_t)kind);
     scene = (MEM_R32(MENU_FLAGS) & MENU_ON) && (MEM_R32(FLAGS) & LED) ? scene + 1 : 0;
+    if (MEM_R32(EVENT_STATE)) scene = SCENE_FRAMES;
     if (here && scene < SCENE_FRAMES && g_cfg.horsefree) return;            /* (turned off on the way: on foot) */
-    MEM_W32(FLAGS, MEM_R32(FLAGS) & ~(RIDING | 0x80u));
-    if (here) call(c, PUT_DOWN, HORSE, PLAYER + 252u, PLAYER + 256u, 0);
-    call(c, ACT, PLAYER, 1, MEM_R16(WAY), (uint32_t)-2);
-    call(c, TRAIL, PLAYER, 0, 0, 0);
+    on_foot(c, here);
     scene = 0;
 }
 

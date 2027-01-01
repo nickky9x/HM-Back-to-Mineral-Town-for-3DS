@@ -66,15 +66,31 @@ int shed_hammer(CPU *c) {
     int id = at ? (int16_t)MEM_R16(at) : 0;
     int gives = id == 58 ? 1 : id == 59 || id == 60 || (id >= 364 && id <= 369) ? 6 : 0;
     if (!gives && id != BROKEN) return 0;
-    if (id == BROKEN) MEM_W16(at, 373);             /* (as a broken fence of the game's) */
+    if (id == BROKEN) MEM_W16(at, 58);              /* (as a stone: it crumbles; the game's broken fence showed its wood) */
     inside = 1;
     c->r[4] = a[0]; c->r[5] = a[1]; c->r[6] = a[2]; c->r[7] = a[3];
     call_addr(c, HAMMER);
     inside = 0;
     c->r[31] = ra;
     int now = (int16_t)MEM_R16(at);
-    if (id == BROKEN) { if (now == 373) MEM_W16(at, (uint16_t)BROKEN); }
+    if (id == BROKEN) { if (now == 58) MEM_W16(at, (uint16_t)BROKEN); }
     else if (now != id && a[0] == 0) shed_add(gives);
+    return 1;
+}
+
+/* entry of 800F474C (a0 a thing of an area's list, off the farm; v0 1: it broke): as on the farm. 1 done here */
+#define SMASH_OUTSIDE 0x800F474Cu
+int shed_hammer_outside(CPU *c) {
+    static int inside;
+    if (!on() || inside) return 0;
+    uint32_t ra = c->r[31], sp = c->r[29];
+    int id = (int16_t)MEM_R16(c->r[4] + 2), gives = id == 58 ? 1 : id == 59 || id == 60 || (id >= 364 && id <= 369) ? 6 : 0;
+    inside = 1;
+    call_addr(c, SMASH_OUTSIDE);
+    inside = 0;
+    c->r[29] = sp;
+    c->r[31] = ra;
+    if (c->r[2] == 1) shed_add(gives);
     return 1;
 }
 
@@ -112,6 +128,37 @@ uint32_t shed_enough(uint32_t lumber) {
 }
 /* 801185E4: paid */
 void shed_paid(uint32_t work) { (void)work; if (on()) shed_add(-shed_stone(offered())); }
+
+/* ------------------------------------------------------------------ the rocks off the farm */
+/* What lies about in each area is a list (24 bytes a thing: the kind of area, the item, flags, the place from +8), its place at
+ * 8007A5C4 + n * 4 and how many things at 8007A610 + n * 2. The disc has nine stumps and one rock; Friends of Mineral
+ * Town's rocks are by the mine and the hot spring: the two areas' lists go on, longer, where there is room for them */
+#define LISTS 0x8007A5C4u
+#define MANY 0x8007A610u
+#define ROCK 59
+typedef struct { uint32_t n, was, from, to; int many, more; int16_t at[3][3]; } Rocks;
+static const Rocks ROCKS[2] = {
+    { 13, 9, 0x8004FAFCu, 0x80105694u, 13, 3, { { -12680, -1752, 6000 }, { -3500, -2090, 6300 }, { -5200, -2036, 7450 } } },     /* the lake, by the mine (the farm module's instructions of 80104EC8) */
+    { 12, 11, 0x8004F9F4u, 0x8001CA80u, 12, 3, { { -6700, -1892, 3500 }, { -5300, -1892, 6200 }, { -9300, -1892, 3500 } } } };     /* the hot spring */
+void shed_rocks(void) {
+    if (g_view2_run) return;
+    for (int i = 0; i < 2; i++) {
+        const Rocks *r = &ROCKS[i];
+        uint32_t ptr = LISTS + r->n * 4, n = r->was + (uint32_t)r->more, last = r->to + (n - 1) * 24, now = MEM_R32(ptr);
+        int there = now == r->to && (int16_t)MEM_R16(last) == r->many && (int16_t)MEM_R16(last + 2) == ROCK && (int32_t)MEM_R32(last + 8) == r->at[r->more - 1][0];
+        if (!on()) { if (now == r->to) { if (there) for (uint32_t k = 0; k < r->was * 24; k += 4) MEM_W32(r->from + k, MEM_R32(r->to + k)); MEM_W32(ptr, r->from); MEM_W16(MANY + r->n * 2, (uint16_t)r->was); } continue; }
+        if (there || (now != r->from && now != r->to)) continue;
+        for (uint32_t k = 0; k < r->was * 24; k += 4) MEM_W32(r->to + k, MEM_R32(r->from + k));
+        for (int j = 0; j < r->more; j++) {
+            uint32_t at = r->to + (r->was + (uint32_t)j) * 24;
+            MEM_W16(at, (uint16_t)r->many); MEM_W16(at + 2, ROCK); MEM_W16(at + 4, 1087); MEM_W16(at + 6, 0);
+            for (uint32_t k = 0; k < 3; k++) MEM_W32(at + 8 + k * 4, (uint32_t)(int32_t)r->at[j][k]);
+            MEM_W32(at + 20, 0);
+        }
+        MEM_W32(ptr, r->to);
+        MEM_W16(MANY + r->n * 2, (uint16_t)n);
+    }
+}
 
 void shed_debug(int what) {
     if (what == DEBUG_SHED) { MEM_W16(LUMBER, MOST); MEM_W16(KEPT_STONE, MOST); mine_says("Debug: 999 lumber, 999 stone."); return; }

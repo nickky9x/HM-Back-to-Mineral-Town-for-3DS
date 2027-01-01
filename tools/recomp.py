@@ -565,7 +565,7 @@ MODULE_SITE_HOOKS = {
     # open the whole game's things (runtime/p2.c)
     # the summary page's farm score (800FB908): v0 is the sum just before it is stored at
     # 800FBDF0; the Power Berries and the Mystic Berry are added (runtime/fixes.c)
-    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); path_tick(c); bell_tick(); horse_tick(c); giant_tick(c); sprite_tick(c); p2_tick_end();',
+    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'shed_rocks(); ship_bin_tick(c); path_tick(c); bell_tick(); horse_tick(c); giant_tick(c); sprite_tick(c); p2_tick_end();',
                 0x800FBDEC: 'R[2] = farm_score_berries(R[2]);',
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)
@@ -707,7 +707,7 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   0x800FB674: 'if (g_hide_clock) return; clock_begin(c);',   # (the 3DS shows it on the bottom screen)
                                   # bulk food: the shelf's buy question's new states (runtime/fixes.c)
                                   0x8011C298: 'horse_bag_bought(c); if (bulk_food_state(c)) { R[2] = 0; return; }',
-                                  0x800F5210: 'horse_shelf(c);', 0x80119470: 'if (horse_shelf_press(c)) return;', 0x80118C28: 'R[4] = horse_shelf_as(R[4]);',   # the horse's bag on Jeff's table
+                                  0x800F5210: 'shed_rocks(); horse_shelf(c);', 0x80119470: 'if (horse_shelf_press(c)) return;', 0x80118C28: 'R[4] = horse_shelf_as(R[4]);',   # the horse's bag on Jeff's table
                                   0x80119AF0: 'if (bulk_wine_state(c)) { R[2] = 0; return; }',
                                   # the bigger greenhouse: a field (grid, x, y), the fields emptied and
                                   # where people may walk in it (the rectangles of 800BE5A0)
@@ -879,9 +879,13 @@ MODULE_SITE_HOOKS['GF_FARM'].update({
 # Riding off the farm (horsefree, runtime/horse.c): the horse's pictures in another area (8010B67C, 800BD238), the ways out
 MODULE_SITE_HOOKS['GF_FARM'].update({
     0x8010B6B4: 'R[4] = horse_kind(R[4]);', 0x8010B728: 'R[3] = horse_kind(R[3]); horse_fresh();', 0x800BD264: 'R[3] = horse_kind(R[3]);',
-    0x800BD2F4: 'R[3] = horse_kind(R[3]);', 0x800CDA9C: 'R[2] = horse_way(R[2]);', 0x800CDD48: 'R[4] = horse_door(c, R[4]);'})
+    0x800BD2F4: 'R[3] = horse_kind(R[3]);', 0x800BD2A0: 'horse_sends();', 0x800CDA9C: 'R[2] = horse_way(R[2]);', 0x800CDD48: 'R[4] = horse_door(c, R[4]);'})
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800C73FC] = 'R[5] = bell_tool(R[5]);'
 # The shed with a place of stone (stoneshed, runtime/shed.c): it opens, the hammer's stones, the nights' rot, what the buildings take
+ENTRY_HOOKS[0x80017200] = ENTRY_HOOKS[0x80015868] = 'horse_moved(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F474C] = 'if (shed_hammer_outside(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800E3CDC] = 'horse_scenes_kept();'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800E54F8] = 'if (horse_over_scenes()) { R[2] = 0; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800C84DC] = 'if (shed_open(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800DA454] = 'shed_rot(c);'
 MODULE_SITE_HOOKS['GF_FARM'][0x80118588] = 'R[2] = shed_enough(R[2]);'
@@ -978,7 +982,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x80108A24] = 'if (fridge_tv_skip()) return;'
 # the event done (800F1AE0), its condition (80104EC8), the event started (800F12D0), the thing given
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F1AE0] = 'if (fridge_zack_new(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80104EC8] = 'if (fridge_zack_cond(c)) return;'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800F12D0] = 'fridge_zack_start(R[4]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F12D0] = 'fridge_zack_start(R[4]); horse_scene_asked(c);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800E9D28] = 'if (fridge_zack_give(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80108B8C] = 'if (fridge_tv_seen_now()) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801176BC] = 'if (fridge_phone_buy(c)) return;'

@@ -327,6 +327,7 @@ int bag_button(CPU *c) {
     if (!hand && horse_by()) { bag_open(c); return 1; }
     return 0;
 }
+#define IN_BAG "The basket is in the horse's bag."
 /* entry of 800C7AC0, the button to do something (a0 the player): the basket in his hands goes into the bag of the horse before him */
 int horse_takes_basket(CPU *c) {
     if (g_view2_run || c->r[4] != PLAYER || MEM_R16(PLAYER + HAND) != BASKET_ITEM || !g_cfg.bagstack || menu_up() || (MEM_R32(PLAYER + PLAYER_FLAGS) & BOX_NOT_NOW) || !horse_by()) return 0;
@@ -338,6 +339,7 @@ int horse_takes_basket(CPU *c) {
     call(c, 0x800D7328u, PLAYER + HAND, 0);
     call(c, 0x800CB4E0u, 0, 0);
     call(c, MENU_SOUND, 7, 0);
+    mine_says(IN_BAG);
     return 1;
 }
 /* so many of a thing for the bag; what does not fit goes to the cabinet, or is sold */
@@ -357,7 +359,7 @@ int horse_box_throw(CPU *c) {
     int16_t item = (int16_t)c->r[4];
     if (!g_cfg.horsefree || g_view2_run || c->r[31] != 0x800CBED4u || !bag_thing(item)) return 0;
     horse_box_ours();
-    if (put_in(HORSE_BOX, (uint32_t)horse_bag_places(), item, 0, 1) == 0) return 1;
+    if (put_in(HORSE_BOX, (uint32_t)horse_bag_places(), item, 0, 1) == 0) { if (item == BASKET_ITEM) mine_says(IN_BAG); return 1; }
     mine_says("The horse's bag is full: it is sold.");
     return 0;
 }

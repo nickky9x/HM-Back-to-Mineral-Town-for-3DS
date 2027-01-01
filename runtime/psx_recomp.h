@@ -328,6 +328,13 @@ uint32_t bell_keep_going(CPU *c, uint32_t near);
 void bell_through(CPU *c);
 uint32_t horse_kind(uint32_t kind);              /* horse.c: riding off the farm */
 uint32_t horse_way(uint32_t to);
+void horse_moved(CPU *c);
+void shed_rocks(void);
+int shed_hammer_outside(CPU *c);
+void horse_scene_asked(CPU *c);
+void horse_scenes_kept(void);
+void horse_sends(void);
+int horse_over_scenes(void);
 uint32_t horse_door(CPU *c, uint32_t faces);
 int horse_waits(CPU *c);
 int horse_whistled(uint32_t what);

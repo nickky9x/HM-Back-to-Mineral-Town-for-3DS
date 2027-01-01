@@ -755,7 +755,7 @@ int new_item_beyond(uint32_t lba, uint8_t *raw) {
 int new_dish_name(CPU *c) {
     int n = number(c->r[4] & 0xFFFF);
     if (n < 0) return 0;
-    uint32_t at = NAMES + (uint32_t)n * 32, k = 0;
+    uint32_t at = NAMES + (uint32_t)(n < ITEM_EGG_X ? 0 : (n - ITEM_EGG_X) / 2 % 7 + 1) * 32, k = 0;      /* (the dishes alone: eight places; shed.c's rocks are after them) */
     for (const char *s = news[n].name; *s && k < 30; s++, k += 2) MEM_W16(at + k, (uint16_t)glyph(*s));
     MEM_W16(at + k, 0xFFFF);
     c->r[2] = at - 0x8005175Cu - MEM_R32(0x80054BBCu);

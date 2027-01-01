@@ -45,6 +45,7 @@
 #define NOW_AT 0x801291B4u               /* -> the command it is at */
 #define THOMAS 17
 #define ZACK 26
+#define WHO(k) (0x80076220u + (uint32_t)(k) * 0x1D4u)       /* a villager's: +96 x, +104 z */
 #define HORSE 0x80075AD4u
 #define GROWN 351
 #define HORSE_CELS 0x8007B01Cu           /* the places of the horse's pictures in the VRAM: x, y, words, lines */
@@ -58,6 +59,7 @@
 #define WORK 0x8001CFF0u
 #define PROJECT 0x800F5888u
 #define DRAW_PICTURE 0x80015EE8u
+#define DRAW_TURNED 0x80016054u
 #define OPEN_PICTURE 0x80015704u
 
 static int half(uint32_t at) { return (int16_t)MEM_R16(at); }
@@ -168,16 +170,31 @@ static void draw(CPU *c, uint32_t rec, int x, int z, int dx, int dy, int before)
     MEM_W16(WORK + 4, (uint16_t)z);
     if (!rec || !call6(c, PROJECT, WORK, WORK + 8, 0, 0, 0, 0)) return;
     uint32_t list = MEM_R32(MEM_R32(0x8005E3C0u) + 288u) + (((MEM_R32(WORK + 16) >> 2) - (uint32_t)before) << 2);
+    if (rec == REC(TEAM)) {                     /* (half its ways are the other half's pictures turned round, which the plain drawing does not do) */
+        uint32_t sp = c->r[29];
+        c->r[29] = sp - 0x40;
+        MEM_W32(c->r[29] - 0x80 + 24, (uint32_t)(int32_t)(int16_t)(half(WORK + 12) + dy));
+        MEM_W32(c->r[29] - 0x80 + 28, MEM_R32(rec + 8));
+        MEM_W32(c->r[29] - 0x80 + 32, 0);
+        MEM_W32(c->r[29] - 0x80 + 36, 64);
+        call6(c, DRAW_TURNED, list, MEM_R32(MEM_R32(0x8005E3C0u) + 280u), rec, MEM_R8(rec + 4), MEM_R8(rec + 5), (uint32_t)(int32_t)(int16_t)(half(WORK + 8) + dx));
+        c->r[29] = sp;
+        return;
+    }
     call6(c, DRAW_PICTURE, list, rec, 0, 0, (uint16_t)(half(WORK + 8) + dx), (uint16_t)(half(WORK + 12) + dy));
 }
 
 /* ------------------------------------------------------------------ the scene */
 enum { NO, ASKED, RUNS };
-enum { C_HIDDEN, C_COMES, C_WAITS, C_LOADED, C_GOES };
+enum { C_HIDDEN, C_WAITS, C_LIFTED, C_LOADED, C_GOES };
+#define UP 2                             /* the way the cart looks and all leave: the farm's gate */
+#define LIFT 36                          /* frames for the crop from the ground to the cart */
+static int lift, zack_from, cart_from;
 static int scene, waited, g_col, g_row, g_kind, cart, cart_x, cart_z, cart_there, texts, last_text, price, foal, taken;
 static int32_t stood[3];
 static int home_x(void) { return g_col * 400 - 3850; }      /* the middle of the four */
 static int home_z(void) { return 1250 - (g_row + 1) * 400; }
+#define CART_X (home_x() - 840)
 static int at_command;
 static int find_one(void) {
     for (int r = 0; r < ROWS - 1; r++) for (int c = 0; c < COLS - 1; c++) if (half(CELL(c, r)) == GIANT && !MEM_R8(CELL(c, r) + 5)) { g_col = c; g_row = r; g_kind = MEM_R8(CELL(c, r) + 4) % KINDS; return 1; }
@@ -223,24 +240,56 @@ static const uint16_t *vram_at(int x, int y, int w, int h) {
     return gpu_vram() + y * 1024 + x;
 #endif
 }
-static int team_there;
+static int team_there, wheel_at, horse_lent;
+/* its wheels turned by k eighths of the way from a spoke to the next */
+#define WHEEL_STEPS 4
+static void turned(int k, uint8_t *to) {
+    static const float AT[2][2] = { { 44.0f, 45.5f }, { 57.0f, 38.5f } }, COS[WHEEL_STEPS] = { 1, .924f, .707f, .383f }, SIN[WHEEL_STEPS] = { 0, .383f, .707f, .924f };
+    memcpy(to, CART_DOTS, sizeof CART_DOTS);
+    if (!k) return;
+    for (int w = 0; w < 2; w++) for (int y = (int)AT[w][1] - 6; y <= (int)AT[w][1] + 6; y++) for (int x = (int)AT[w][0] - 5; x <= (int)AT[w][0] + 5; x++) {
+        float u = ((float)x + .5f - AT[w][0]) / 6.0f, v = ((float)y + .5f - AT[w][1]) / 7.4f;
+        if (u * u + v * v > .5f) continue;
+        int fx = (int)(AT[w][0] + (u * COS[k] + v * SIN[k]) * 6.0f), fy = (int)(AT[w][1] + (v * COS[k] - u * SIN[k]) * 7.4f);
+        int dots = CART_DOTS[fy * CART_W * 2 + fx / 2] >> (fx & 1) * 4 & 15;
+        uint8_t *at = &to[y * CART_W * 2 + x / 2];
+        *at = (uint8_t)(x & 1 ? (*at & 15) | dots << 4 : (*at & 240) | dots);
+    }
+}
+static void cart_picture(void) {
+    static uint8_t dots[sizeof CART_DOTS];
+    turned(wheel_at, dots);
+    cart_there = own_picture_sized(REC(CART), DATA(CART), dots, CART_W, CART_H, CART_PAL, 960, 64, 37);
+}
+/* its horse is the farm's, drawn by the game's own pictures of it in the colours of a work horse: a record of its own, its
+ * colours' place moved from the horse's to ours */
+#define HORSE_DATA 0x8007AFF8u
+#define STANDS 0
+#define WALKS_UP 3                       /* the horse's: 1 + the way */
+#define SET_ACT 0x80015840u
+#define SET_WAY 0x8001585Cu
+#define NEXT_FRAME 0x800158E4u
+static void team_does(int act) {
+    if (!team_there) return;
+    between_call(&g_cpu, SET_ACT, REC(TEAM), (uint32_t)act);
+    between_call(&g_cpu, SET_WAY, REC(TEAM), act == STANDS ? UP : 0);
+}
 static void load_cart(void) {
-    static const uint8_t HAIR[10][4] = { { 5, 48, 16, 8 }, { 7, 72, 24, 16 }, { 9, 96, 36, 24 }, { 12, 120, 48, 36 }, { 14, 140, 68, 50 }, { 2, 32, 16, 16 }, { 4, 56, 32, 28 }, { 6, 24, 40, 88 }, { 8, 40, 72, 144 }, { 10, 64, 104, 184 } };
-    cart_there = own_picture_sized(REC(CART), DATA(CART), CART_DOTS, CART_W, CART_H, CART_PAL, 960, 64, 37);
+    static const uint8_t BAY[9][4] = { { 2, 20, 16, 16 }, { 4, 40, 28, 24 }, { 7, 56, 34, 26 }, { 9, 78, 46, 32 }, { 12, 102, 60, 40 }, { 14, 124, 76, 48 }, { 6, 26, 50, 104 }, { 8, 40, 76, 152 }, { 10, 56, 104, 196 } };
+    cart_picture();
     team_there = 0;
-    if (MEM_R16(HORSE) != GROWN) { between_call(&g_cpu, LOAD_HORSE, 0, 0); foal = MEM_R16(HORSE) == GROWN - 1; }
-    int x = MEM_R16(HORSE_CELS), y = MEM_R16(HORSE_CELS + 2), w = MEM_R16(HORSE_CELS + 4), h = MEM_R16(HORSE_CELS + 6), px = MEM_R16(HORSE_CELS + 8), py = MEM_R16(HORSE_CELS + 10);
-    if (w != 12 || h != 47 || x > 1012 || y > 465 || px > 1008 || py > 511) { LOGI("giant: no picture of a horse (%d,%d %dx%d)", x, y, w, h); return; }
+    if (MEM_R16(HORSE) != GROWN && !horse_lent) { horse_lent = 1; between_call(&g_cpu, LOAD_HORSE, 0, 0); if (MEM_R16(HORSE) == GROWN - 1) { foal = 1; MEM_W16(HORSE, 0); } }       /* (a foal's pictures are in the same place: it is away for the scene) */
+    int px = MEM_R16(HORSE_CELS + 8), py = MEM_R16(HORSE_CELS + 10);
+    if (MEM_R16(HORSE_DATA) != 14 || MEM_R16(HORSE_CELS + 12) != 16 || MEM_R16(HORSE_CELS + 14) != 1 || px > 1008 || py > 511) { LOGI("giant: no pictures of a horse (%d,%d)", px, py); return; }
     uint16_t pal[16];
     memcpy(pal, vram_at(px, py, 16, 1), sizeof pal);
-    for (int i = 0; i < 10; i++) pal[HAIR[i][0]] = (uint16_t)(0x8000 | HAIR[i][1] >> 3 | (HAIR[i][2] >> 3) << 5 | (HAIR[i][3] >> 3) << 10);
-    for (uint32_t i = 0; i < 200; i += 4) MEM_W32(DATA(TEAM) + i, MEM_R32(DATA(CART) + i));
-    MEM_W16(DATA(TEAM) + 36, (uint16_t)x); MEM_W16(DATA(TEAM) + 38, (uint16_t)y); MEM_W16(DATA(TEAM) + 40, (uint16_t)w); MEM_W16(DATA(TEAM) + 42, (uint16_t)h);
-    MEM_W16(DATA(TEAM) + 46, 38);
-    MEM_W16(DATA(TEAM) + 92 + 4, (uint16_t)-24); MEM_W16(DATA(TEAM) + 92 + 6, (uint16_t)(8 - h));
+    for (int i = 0; i < 9; i++) pal[BAY[i][0]] = (uint16_t)(0x8000 | BAY[i][1] >> 3 | (BAY[i][2] >> 3) << 5 | (BAY[i][3] >> 3) << 10);
     send(PAL_X, 38, 16, 1, pal);
-    between_call(&g_cpu, OPEN_PICTURE, REC(TEAM), DATA(TEAM));
+    between_call(&g_cpu, OPEN_PICTURE, REC(TEAM), HORSE_DATA);
+    MEM_W16(REC(TEAM) + 16, (uint16_t)(PAL_X - px));
+    MEM_W16(REC(TEAM) + 18, (uint16_t)(38 - py));
     team_there = 1;
+    team_does(cart == C_GOES ? WALKS_UP : STANDS);
 }
 /* (sprinkler.c's drawing; fresh: the pictures may be gone) */
 void giant_draw(CPU *c, uint32_t fresh) {
@@ -252,7 +301,11 @@ void giant_draw(CPU *c, uint32_t fresh) {
         draw(c, picture(MEM_R8(at + 4) % KINDS), k * 400 - 3850, 1250 - (r + 1) * 400, 0, 0, 0);
     }
     if (cart && cart_there) {
-        draw(c, team_there ? REC(TEAM) : 0, cart_x, cart_z, -34, 11, 3);
+        draw(c, team_there ? REC(TEAM) : 0, cart_x, cart_z, 40, -33, -4);
+        if (cart == C_LIFTED) {
+            int t = lift, high = 4 * t * (LIFT - t) * 46 / (LIFT * LIFT);
+            draw(c, picture(g_kind), home_x() + (cart_x - home_x()) * t / LIFT, home_z() + (cart_z - home_z()) * t / LIFT, 4 * t / LIFT, -20 * t / LIFT - high, 3);
+        }
         if (cart >= C_LOADED) draw(c, picture(g_kind), cart_x, cart_z, 4, -20, 2);
         draw(c, REC(CART), cart_x, cart_z, 0, 0, 0);
     }
@@ -269,9 +322,17 @@ static void add(int op, int wait, int stay, int a, int b, int32_t x, int32_t z) 
 static int here(void) { return (int)(put_at - SCRIPT) / 16; }
 static int s_place, s_load, s_go, s_end;
 static void fade(int in) { add(27, 1, 0, in, 48, 1, 0); add(27, 0, 1, in, 0, 0, 0); }      /* 1 the picture comes, 0 it goes (it is gone when an event starts) */
+/* Thomas and Zack walk up side by side, a step of each a frame: the first's goes on to the second's, the second's back to the first's until done */
+static void both_walk(int32_t to_first, int32_t to_second) {
+    int n = (int)(put_at - SCRIPT) / 16;
+    add(1, 0, 0, THOMAS, UP, to_first, UP + 1);
+    add(1, 1, 1, ZACK, UP, to_second, UP + 1);
+    MEM_W8(put_at - 16 + 2, (uint32_t)n);
+}
 static void text(int no) { add(2, 0, 1, 1, no, -1, 0); }     /* (the picture beside the words is that text's) */
-#define THOMAS_SAYS 325
-#define ZACK_SAYS 880
+#define THOMAS_LAUGHS 65
+#define THOMAS_SMILES 64
+#define ZACK_GRINS 881
 /* the event's commands are in the memory (800E4078): ours over them */
 void giant_script(void) {
     if (scene != ASKED || g_view2_run) return;
@@ -285,25 +346,28 @@ void giant_script(void) {
     at_command = 0;
     add(35, 0, 0, THOMAS, ZACK, -1, -1);
     s_place = here();
-    add(61, 0, 0, 0, 0, x, side);
+    add(61, 0, 0, 0, 0, x - (up ? 60 : 420), side);
     add(64, 0, 0, to, 0, 0, 0);
-    add(4, 0, 0, THOMAS, 0, x - 560, side + (up ? 200 : -200));
-    add(5, 0, 0, THOMAS, 0, 3, 1);
-    add(4, 0, 0, ZACK, 0, x + 560, side + (up ? 200 : -200));
+    add(4, 0, 0, THOMAS, 0, x + 480, side);
+    add(5, 0, 0, THOMAS, 0, 1, 1);
+    add(4, 0, 0, ZACK, 0, x + 640, z + 100);
     add(5, 0, 0, ZACK, 0, 1, 1);
     add(6, 0, 0, THOMAS, 0, 0, 0);              /* (seen: he may not be) */
     add(6, 0, 0, ZACK, 0, 0, 0);
     fade(1);
-    text(THOMAS_SAYS);
-    if (first) text(THOMAS_SAYS);
+    text(THOMAS_LAUGHS);
+    if (first) text(THOMAS_SMILES);
     s_load = here();
-    text(ZACK_SAYS);
-    if (first) text(ZACK_SAYS);
+    text(ZACK_GRINS);
+    if (first) text(ZACK_GRINS);
+    text(THOMAS_LAUGHS);
+    add(1, 0, 1, ZACK, 1, CART_X + 480, 2);          /* to the horse, which he leads up */
     s_go = here();
-    text(THOMAS_SAYS);
-    add(1, 0, 0, THOMAS, 1, x - 3000, 3);
-    add(1, 0, 1, ZACK, 1, x - 2200, 3);
-    fade(0);
+    int32_t gone = z + 2600 < 2500 ? z + 2600 : 2500, some = (gone - z) * 2 / 3;
+    both_walk(side + some, z + 100 + some);
+    add(27, 1, 0, 0, 48, 1, 0);
+    both_walk(side + gone - z, z + 100 + gone - z);
+    add(27, 0, 1, 0, 0, 0, 0);
     s_end = here();
     add(12, 0, 0, THOMAS, 0, 0, 0);
     add(12, 0, 0, ZACK, 0, 0, 0);
@@ -357,7 +421,8 @@ static void over(void) {
     cart = C_HIDDEN;
     if (half(CELL(g_col, g_row)) == GIANT) take_away();
     pay();
-    if (foal) { between_call(&g_cpu, LOAD_HORSE, 1, 0); between_call(&g_cpu, OPEN_PICTURE, HORSE + 120, 0x8007AFF8u); foal = 0; }
+    horse_lent = 0;
+    if (foal) { MEM_W16(HORSE, GROWN - 1); between_call(&g_cpu, LOAD_HORSE, 1, 0); between_call(&g_cpu, OPEN_PICTURE, HORSE + 120, 0x8007AFF8u); foal = 0; }
 }
 #define NO_EVENTS 0x80070C88u            /* bit 0: a festival's day, no event starts (800F12D0) */
 static int may_come(void) {
@@ -391,10 +456,16 @@ void giant_tick(CPU *c) {
     if (!MEM_R32(EVENT_STATE)) { if (at_command || waited > 600) over(); return; }
     if (now < 0 || now > 60) return;
     at_command = now;
-    if (cart == C_HIDDEN && now >= s_place && now < s_end) { cart = C_WAITS; cart_x = home_x() + 1180; cart_z = home_z() + 100; load_cart(); }
-    if (cart == C_WAITS && now >= s_load) { cart = C_LOADED; take_away(); between_call(c, SOUND, 7, 0); }
-    if (cart == C_LOADED && now > s_go) { cart = C_GOES; pay(); }
-    if (cart == C_GOES) { cart_x -= 14; cart_z -= 14; }
+    if (cart == C_HIDDEN && now >= s_place && now < s_end) { cart = C_WAITS; cart_x = CART_X; cart_z = home_z() - 760; wheel_at = 0; load_cart(); }
+    if (team_there && cart == C_GOES) between_call(c, NEXT_FRAME, REC(TEAM), 0);      /* (standing, its ways are its frames) */
+    if (cart == C_WAITS && now >= s_load) { cart = C_LIFTED; lift = 0; take_away(); }
+    if (cart == C_LIFTED && ++lift >= LIFT) { cart = C_LOADED; between_call(c, SOUND, 7, 0); }
+    if (cart == C_LOADED && now >= s_go) { cart = C_GOES; pay(); cart_from = cart_z; zack_from = (int32_t)MEM_R32(WHO(ZACK) + 104); team_does(WALKS_UP); }
+    if (cart == C_GOES) {                       /* with Zack, who leads the horse */
+        cart_z = cart_from + (int32_t)MEM_R32(WHO(ZACK) + 104) - zack_from;
+        int w = (cart_z - cart_from) / 50 % WHEEL_STEPS;
+        if (w != wheel_at) { wheel_at = w; cart_picture(); }
+    }
     if (now >= s_end) cart = C_HIDDEN;
 }
 

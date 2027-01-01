@@ -167,7 +167,7 @@ void quick_bag_filter(void) {
     if (!g_cfg.emptybag) return;
     uint32_t drop = 0;
     if (!carries(0x80071A84u, 0x80071A90u)) drop |= PAD_GAME_R1;
-    if (!carries(0x80071A8Au, 0x80071AC0u)) drop |= PAD_GAME_R2;
+    if (!carries(0x80071A8Au, 0x80071AC0u) && !horse_ridden() && !horse_by()) drop |= PAD_GAME_R2;      /* (by the horse it opens its bag) */
     if (!drop) return;
     MEM_W32(PLAYER_PAD_HELD, MEM_R32(PLAYER_PAD_HELD) & ~drop);
     MEM_W32(PLAYER_PAD_PRESSED, MEM_R32(PLAYER_PAD_PRESSED) & ~drop);
