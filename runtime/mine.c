@@ -1209,6 +1209,7 @@ void mine_card_save(void) {
     for (uint32_t i = 0; i < S_KEPT; i += 4) MEM_W32(CARD_FILE + CARD_AT + 4 + i, MEM_R32(S + i));
 }
 void mine_card_load(void) {
+    sprite_loads_fresh();
     int there = MEM_R32(CARD_FILE + CARD_AT) == CARD_MARK;
     for (uint32_t i = 0; i < S_KEPT; i += 4) MEM_W32(S + i, there ? MEM_R32(CARD_FILE + CARD_AT + 4 + i) : 0);
     MEM_W32(S_OURS, CARD_MARK);

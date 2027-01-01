@@ -515,6 +515,14 @@ uint32_t shipbin_title(uint32_t a3) {
     return B_TITLE;
 }
 
+/* the other side's title (a2): with the horse's bag and the bin, the bag's name where the rucksack's is */
+#define BAG_TITLE 0x8001D1F8u           /* 18 halfwords (the game's instructions, which nothing reads) */
+uint32_t shipbin_bag_title(uint32_t a2) {
+    if (MEM_R16(B_OPEN) != 4) return a2;
+    text_write(BAG_TITLE, 18u, "Horse Bag");
+    return BAG_TITLE;
+}
+
 /* a text was loaded (80022A94): with the bin's menu up, the question under it (the cabinet's, 890)
  * asks about the bin */
 void shipbin_text_loaded(void) {

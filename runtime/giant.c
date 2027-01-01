@@ -1,6 +1,6 @@
 /* Giant crops (soscrops), as Harvest Moon DS has them: a vegetable that ripens outside in a square of four ripe ones of its
- * kind may, once in 255, grow into one with them. It can't be picked; the next morning Thomas and Zack fetch it with a
- * cart and pay ten times its price (not on a festival nor in a storm: the day after).
+ * kind may, once in 255, grow into one with them. It can't be picked; as soon as he comes out of his house Thomas and Zack
+ * fetch it with a cart and pay ten times its price: all there are at once (not on a festival nor in a storm: the day after).
  *
  * On the field it is a thing of ours (ITEM_GIANT) on each of the four squares, with which vegetable (+4) and which of the four
  * (+5). Its picture is the vegetable's own, twice as big. The scene is the game's: an event that brings their pictures (12, the farm's first day)
@@ -32,7 +32,6 @@
 #define PLAYER_POS 0x80071B00u
 #define PLAYER_STATE 0x80071A6Cu
 #define NOT_NOW (0x20801870u | 0x4000014Au)
-#define ITEM_HAND 0x80071A8Au
 #define MENU_FLAGS 0x8006C844u
 #define MENU_ON 0x18800000u
 #define MONEY 0x80071A5Cu
@@ -87,7 +86,7 @@ static void make(int c, int r, int k) {
         MEM_W8(at + 5, (uint32_t)i);
         MEM_W16(at + 6, 0);
     }
-    if (!MEM_R16(KEPT_GIANT)) MEM_W16(KEPT_GIANT, (uint16_t)(today() + 1));
+    if (!MEM_R16(KEPT_GIANT)) MEM_W16(KEPT_GIANT, (uint16_t)(today() + 1));     /* (the day they come) */
     LOGI("giant: a %s at %d,%d (day %d)", NAME[k], c, r, today());
 }
 void giant_night(void) {
@@ -175,7 +174,7 @@ static void draw(CPU *c, uint32_t rec, int x, int z, int dx, int dy, int before)
 /* ------------------------------------------------------------------ the scene */
 enum { NO, ASKED, RUNS };
 enum { C_HIDDEN, C_COMES, C_WAITS, C_LOADED, C_GOES };
-static int scene, waited, g_col, g_row, g_kind, cart, cart_x, cart_z, cart_there, texts, last_text, price, foal;
+static int scene, waited, g_col, g_row, g_kind, cart, cart_x, cart_z, cart_there, texts, last_text, price, foal, taken;
 static int32_t stood[3];
 static int home_x(void) { return g_col * 400 - 3850; }      /* the middle of the four */
 static int home_z(void) { return 1250 - (g_row + 1) * 400; }
@@ -184,9 +183,23 @@ static int find_one(void) {
     for (int r = 0; r < ROWS - 1; r++) for (int c = 0; c < COLS - 1; c++) if (half(CELL(c, r)) == GIANT && !MEM_R8(CELL(c, r) + 5)) { g_col = c; g_row = r; g_kind = MEM_R8(CELL(c, r) + 4) % KINDS; return 1; }
     return 0;
 }
+/* (its address hidden from the compiler: folded into the RAM's own it makes a relocation the .3dsx has no word for) */
+static uint32_t square(int i) { uint32_t at = FIELD + (uint32_t)i * 8; __asm__("" : "+r"(at)); return at; }
+/* all there are, in one trip */
+static int how_many(int *worth) {
+    int n = 0;
+    *worth = 0;
+    for (int i = 0; i < ROWS * COLS; i++) {
+        uint32_t at = square(i);
+        if (half(at) != GIANT || MEM_R8(at + 5)) continue;
+        n++;
+        *worth += (int)between_call(&g_cpu, ITEM_VALUE, (uint32_t)product_of(MEM_R8(at + 4) % KINDS) & 0xFFFFu, 0) * TIMES;
+    }
+    return n;
+}
 static void take_away(void) {
-    for (int i = 0; i < 4; i++) {
-        uint32_t at = CELL(g_col + (i & 1), g_row + (i >> 1));
+    for (int i = 0; i < ROWS * COLS; i++) {
+        uint32_t at = square(i);
         int ground = half(at + 2);
         if (half(at) != GIANT) continue;
         for (uint32_t k = 0; k < 8; k++) MEM_W8(at + k, 0);
@@ -196,10 +209,10 @@ static void take_away(void) {
 static void pay(void) {
     if (!price) return;
     MEM_W32(MONEY, MEM_R32(MONEY) + (uint32_t)price);
-    MEM_W16(KEPT_GIANTS, (uint16_t)(MEM_R16(KEPT_GIANTS) + 1));
+    MEM_W16(KEPT_GIANTS, (uint16_t)(MEM_R16(KEPT_GIANTS) + taken));
     between_call(&g_cpu, SOUND, GOOD_SOUND, 0);
     price = 0;
-    MEM_W16(KEPT_GIANT, find_one() ? (uint16_t)today() : 0);       /* (another: tomorrow) */
+    MEM_W16(KEPT_GIANT, 0);
 }
 
 static const uint16_t *vram_at(int x, int y, int w, int h) {
@@ -300,6 +313,10 @@ void giant_script(void) {
     add(255, 0, 0, 0, 0, 0, 0);
 }
 
+static void worth(char *t, size_t most) {
+    if (taken > 1) snprintf(t, most, "The %d of them are worth\n%dG. The whole village\nwill hear about this!", taken, price);
+    else snprintf(t, most, "It's worth %dG. The whole\nvillage will hear about\nthis!", price);
+}
 static void words(char *t, size_t most, int n) {        /* the n-th text */
     static const char *const T[4] = { "Look at that! Another\ngiant %s! Well done!", "Good morning! We came for\nyour giant %s.", "The village talks of nothing\nbut your %s!", "What a %s! You\nhave green fingers." };
     static const char *const Z[4] = { "One, two... heave!\nThat is a heavy one!", "Leave it to me!\nUp it goes!", "Ha ha! My back will feel\nthis tomorrow!", "Easy now... Got it!" };
@@ -315,7 +332,7 @@ static void words(char *t, size_t most, int n) {        /* the n-th text */
         switch (n) {
         case 0: snprintf(t, most, T[(times - 1) & 3], NAME[g_kind]); return;
         case 1: snprintf(t, most, "%s", Z[(times - 1) & 3]); return;
-        default: snprintf(t, most, "It's worth %dG. The whole\nvillage will hear about\nthis!", price); return;
+        default: worth(t, most); return;
         }
     }
     switch (n) {
@@ -323,7 +340,7 @@ static void words(char *t, size_t most, int n) {        /* the n-th text */
     case 1: snprintf(t, most, "Congratulations!"); break;
     case 2: snprintf(t, most, "Ha ha! I'll need all my\nmuscles for this one!"); break;
     case 3: snprintf(t, most, "You're a real farmer now,\n%s!", name); break;
-    default: snprintf(t, most, "It's worth %dG. The whole\nvillage will hear about\nthis!", price); break;
+    default: worth(t, most); break;
     }
 }
 void giant_text_loaded(void) {
@@ -344,11 +361,10 @@ static void over(void) {
 }
 #define NO_EVENTS 0x80070C88u            /* bit 0: a festival's day, no event starts (800F12D0) */
 static int may_come(void) {
-    int hour = half(DATE + 8);
     if (!MEM_R16(KEPT_GIANT) || MEM_R16(AREA_KIND) != FARM || MEM_R32(AREA_STEP) || MEM_R32(EVENT_STATE)) return 0;
-    if ((MEM_R32(PLAYER_STATE) & NOT_NOW) || (MEM_R32(MENU_FLAGS) & (MENU_ON | 0x08000000u)) || MEM_R16(ITEM_HAND)) return 0;
-    if (today() + 1 <= MEM_R16(KEPT_GIANT) + 1 && !mine_free_of_rules()) return 0;
-    if (MEM_R32(NO_EVENTS) & 1u || hour < 6 || hour >= 18 || half(WEATHER) > 2 || between_call(&g_cpu, FESTIVAL, MEM_R16(DATE + 2), MEM_R16(DATE + 4))) return 0;
+    if ((MEM_R32(PLAYER_STATE) & NOT_NOW) || (MEM_R32(MENU_FLAGS) & (MENU_ON | 0x08000000u))) return 0;
+    if (today() < MEM_R16(KEPT_GIANT)) return 0;
+    if (MEM_R32(NO_EVENTS) & 1u || half(WEATHER) > 2 || between_call(&g_cpu, FESTIVAL, MEM_R16(DATE + 2), MEM_R16(DATE + 4))) return 0;
     return 1;
 }
 static int come_now;
@@ -358,11 +374,11 @@ void giant_tick(CPU *c) {
     if (scene == NO) {
         if (!MEM_R16(KEPT_GIANT)) return;
         if (come_now && MEM_R32(NO_EVENTS) & 1u) { come_now = 0; mine_says("Debug: they do not come on a festival's day."); }
-        if (!may_come() && !(come_now && !(MEM_R32(PLAYER_STATE) & NOT_NOW) && !MEM_R32(EVENT_STATE) && !MEM_R32(AREA_STEP) && MEM_R16(AREA_KIND) == FARM && !MEM_R16(ITEM_HAND))) { quiet = 0; return; }
-        if (++quiet < 45) return;                   /* (he has just come) */
+        if (!may_come() && !(come_now && !(MEM_R32(PLAYER_STATE) & NOT_NOW) && !MEM_R32(EVENT_STATE) && !MEM_R32(AREA_STEP) && MEM_R16(AREA_KIND) == FARM)) { quiet = 0; return; }
+        if (++quiet < 6) return;                    /* (he has just come) */
         quiet = come_now = 0;
         if (!find_one()) { MEM_W16(KEPT_GIANT, 0); return; }
-        price = (int)between_call(c, ITEM_VALUE, (uint32_t)product_of(g_kind) & 0xFFFFu, 0) * TIMES;
+        taken = how_many(&price);
         for (int i = 0; i < 3; i++) stood[i] = (int32_t)MEM_R32(PLAYER_POS + (uint32_t)i * 4);
         scene = ASKED;
         waited = 0;

@@ -14,15 +14,15 @@
  * With the option, sprites work in spring too, their skills are kept at the highest (255), they
  * work spritespeed times as fast (1-6, 3 by default), and the Chef always asks: after the job he asks how
  * many of the sprites still free (left / right in his menu) and for how long, 1 week (200G a sprite)
- * or 30 days (450G a sprite), takes the money and sends that many to the same job (the others
+ * 2 (300G) or 30 days (450G a sprite), takes the money and sends that many to the same job (the others
  * first, the Chef himself last, so he stays home for the rest while any are left). The questions
  * are the game's own texts with new words: a text is written over where it is loaded (80022A94).
  * The rest of the hiring stays the game's own.
  *
  * Talking to a sprite under contract on the farm, in the greenhouse, or in the barn or the coop (a
  * day or more left: the last day it works too) shows how many are at each job and a menu: what to
- * do (a job, renew 1 week or 30 days, dismiss) and how many of them. A job sends that many to it
- * (the one talked to first; the days stay); a renewal gives that many 7 or 30 more days (the
+ * do (a job, renew 1 or 2 weeks or 30 days, dismiss) and how many of them. A job sends that many to it
+ * (the one talked to first; the days stay); a renewal gives that many 7, 14 or 30 more days (the
  * hire's price a sprite), so it need not run out and be made again at their house; a dismissal
  * frees that many (again for the Chef's hire). The talk picks its text in 8010DC94 / 8010DC98 (bank in a0, number in a1); the text
  * system (80022B98) stores a menu's answer at gp+836 (80022CD8) and closes the window. */
@@ -67,6 +67,7 @@ static int work_speed(void) { int v = g_cfg.spritespeed; return v < 1 ? 1 : v > 
 #define ARROW_LEFT 0x9E             /* empty cells of the font: our arrows are drawn there */
 #define ARROW_RIGHT 0x9F
 #define WEEK_PRICE 200
+#define TWO_WEEKS_PRICE 300
 #define MONTH_PRICE 450
 
 enum { NONE, COUNT, DAYS, HIRE, NO_MONEY };
@@ -142,7 +143,10 @@ static uint32_t game_call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1) {
 #define DATE 0x80070CF0u
 #define SHIP 0x800F3BCCu
 #define OWNED_BITS 0x80070D30u
+#define HOUSE_KIND 40
+#define COOP_BIG_AT 0x80070D0Au
 static uint32_t weather_today;
+static int animals_kind(uint32_t kind);
 static int index_of(uint32_t rec) { return rec >= SPRITES && rec < SPRITES + SPRITE_COUNT * SPRITE_SIZE && !((rec - SPRITES) % SPRITE_SIZE) ? (int)((rec - SPRITES) / SPRITE_SIZE) : -1; }
 static int clearing(uint32_t rec) { int i = index_of(rec); return i >= 0 && g_cfg.spritehire && MEM_R16(rec + 184) & 1u && MEM_R16(KEPT_CREW) >> i & 1; }
 static void crew(uint32_t rec, int on) { int i = index_of(rec); if (i >= 0) MEM_W16(KEPT_CREW, (uint16_t)(on ? MEM_R16(KEPT_CREW) | 1u << i : MEM_R16(KEPT_CREW) & ~(1u << i))); }
@@ -150,8 +154,10 @@ static int skill(uint32_t rec, int job) { return MEM_R16(rec + 174 + (uint32_t)j
 static int tea(void) { return !MEM_R16(DATE + 2) && MEM_R16(KEPT_TEA) == MEM_R16(DATE) + 1; }
 
 /* the night (8010CB6C, a0 the sprite; the game's own adds 1 to the skill of its job, takes 2 of its friendship and a day) */
+static void unload(CPU *c, uint32_t rec);
 void sprite_night(CPU *c) {
     uint32_t rec = c->r[4], job = MEM_R16(rec + 184) & 7u;
+    if (g_cfg.spritehire && !g_view2_run) unload(c, rec);
     if (!g_cfg.spritehire || g_view2_run || index_of(rec) < 0 || !job) return;
     for (int j = 0; j < 3; j++) if (job >> j & 1 && skill(rec, j) < MASTER) MEM_W16(rec + 174 + (uint32_t)j * 2, (uint16_t)(skill(rec, j) + 1));
     for (int j = 0; j < 3; j++) if (job >> j & 1 && skill(rec, j) >= MASTER) { MEM_W16(rec + 22, (uint16_t)(MEM_R16(rec + 22) + 2)); break; }
@@ -240,38 +246,352 @@ void sprite_waters(CPU *c) {
         water_square(c, gh, col + k % 3 - 1, row + k / 3 - 1);
     }
 }
-/* entry of 80110944 (a0 the area, a1 what is to do): which animal, which egg, drawn by lot. Not one another sprite is at. 1: done here */
+/* ------------------------------------------------------------------ the animals' hands
+ * The game's own (action 10) takes one thing at a time to the bin of the house (or the farm's). Here a sprite gathers up
+ * to 9 of a kind (milk, wool or eggs), carries them to the maker of that kind if there is one, waits for it, and brings
+ * what it made to the bin. What it has with it is in LOADS (a sprite's 24 bytes: +0 the step, +2 how many, +4 a count,
+ * +6 the things). Who sees to which: one of them to all, two one to the hens and one to the cows and the sheep, three
+ * one each, and any more where there are the most animals. */
+#define LOADS 0x8001CC00u               /* (RAM nothing reads, newitems.c) */
+#define LOAD_MOST 9
+#define PHASE(i) (LOADS + (uint32_t)(i) * 24u)
+#define MANY(i) (PHASE(i) + 2u)
+#define WAITED(i) (PHASE(i) + 4u)
+#define THING(i, k) (PHASE(i) + 6u + (uint32_t)(k) * 2u)
+#define LOADS_MARK (LOADS + 168u)       /* (until it is there these are the game's instructions) */
+#define MARK 0x31444F4Cu                /* "LOD1" */
+void sprite_loads_fresh(void) { for (uint32_t k = 0; k < SPRITE_COUNT * 24u; k += 2) MEM_W16(LOADS + k, 0); MEM_W32(LOADS_MARK, MARK); }
+static void loads_ready(void) { if (MEM_R32(LOADS_MARK) != MARK) sprite_loads_fresh(); }
+enum { AT_WORK, TO_DOOR, TO_MAKER, MAKING, MADE_IT, TO_BIN };
+enum { HENS = 1, COWS = 2, SHEEP = 4 };
+#define COWS_AT 0x800749F4u             /* 20 of 184 bytes, sheep too */
+#define HENS_AT 0x800742ECu             /* 10 of 180 */
+#define CARE 0x8010FBC4u
+#define EGGS 0x8010FEF8u
+#define PICK 0x80110944u
+#define GO_TO 0x800D05D0u
+#define WALKS 0x80110544u
+#define HOLDS_UP 0x80110520u
+#define STANDS 0x800D0408u
+#define EMPTY_HANDS 0x80110E28u
+#define FODDER 0x80070D3Au
+#define CHICKEN_FEED 0x80070D40u
+#define MAKING_TIME 150
+#define LOST 4000                       /* so many steps on its way: what it has is shipped */
+/* eggs, milk, wool: the maker's bit among what the farm has, its house and the place before it */
+static const struct { uint32_t owned; int house; int32_t x, z; } MAKERS[3] = { { 0x100000u, COOP_KIND, 1344, 1500 }, { 0x100u, ANIMALS_KIND, -223, 1900 }, { 0x200u, ANIMALS_KIND, 584, 1900 } };
+static const uint16_t MADE[][3] = { { 290, 136, 0 }, { 291, 137, 0 }, { 292, 138, 0 }, { 232, 229, 0 }, { NEW_ITEM + ITEM_EGG_P, NEW_ITEM + ITEM_MAYO_P, 0 }, { NEW_ITEM + ITEM_EGG_X, NEW_ITEM + ITEM_MAYO_X, 0 },
+    { 139, 142, 1 }, { 140, 143, 1 }, { 141, 144, 1 }, { 227, 228, 1 }, { NEW_ITEM + ITEM_MILK_P, NEW_ITEM + ITEM_CHEESE_P, 1 }, { NEW_ITEM + ITEM_MILK_X, NEW_ITEM + ITEM_CHEESE_X, 1 },
+    { 145, 148, 2 }, { 146, 149, 2 }, { 147, 150, 2 }, { 231, 230, 2 }, { NEW_ITEM + ITEM_WOOL_P, NEW_ITEM + ITEM_YARN_P, 2 }, { NEW_ITEM + ITEM_WOOL_X, NEW_ITEM + ITEM_YARN_X, 2 } };
+static int made_row(uint32_t item) { for (unsigned i = 0; i < sizeof MADE / sizeof *MADE; i++) if (item == MADE[i][0]) return (int)i; return -1; }
+static int of_kind(uint32_t item) { int r = made_row(item); return r < 0 ? -1 : MADE[r][2]; }
+static int has_maker(int kind) { return kind >= 0 && (MEM_R32(OWNED_BITS) & MAKERS[kind].owned) != 0; }
+static uint32_t made_of(uint32_t item) { int r = made_row(item); return r >= 0 && has_maker(MADE[r][2]) ? MADE[r][1] : item; }
+static int with_animals(uint32_t rec) { return MEM_R16(rec + 180) >= 1 && (MEM_R16(rec + 184) & 4u); }
+
+static int duties(int me) {
+    int have[3] = { 0, 0, 0 }, given[3] = { 0, 0, 0 }, kinds[3], n = 0, crew_n = 0, k = -1;
+    for (uint32_t i = 0; i < 10; i++) if (MEM_R16(HENS_AT + i * 180)) have[0]++;
+    for (uint32_t i = 0; i < 20; i++) { int id = MEM_R16(COWS_AT + i * 184); if (id) have[id <= 354 ? 1 : 2]++; }
+    for (int i = 0; i < 3; i++) if (have[i]) kinds[n++] = i;
+    for (int i = 0; i < SPRITE_COUNT; i++) if (with_animals(sprite(i))) { if (i == me) k = crew_n; crew_n++; }
+    if (k < 0 || n < 2 || crew_n < 2) return HENS | COWS | SHEEP;
+    if (crew_n < n) return k ? COWS | SHEEP : HENS;
+    for (int c = 0; ; c++) {
+        int to = c < n ? kinds[c] : 0;
+        if (c >= n) for (int i = 1; i < 3; i++) if (have[i] * (given[to] + 1) > have[to] * (given[i] + 1)) to = i;
+        given[to]++;
+        if (c == k) return 1 << to;
+    }
+}
+static int first_item(int i) { return MEM_R16(MANY(i)) ? MEM_R16(THING(i, 0)) : 0; }
+/* the cow or sheep to see to next in that kind of area (to talk to, brush, milk or shear; 80110944's own conditions), the
+ * nearest: the cows first. -1: none */
+static int next_animal(int me, int area) {
+    int mine = duties(me), best = -1, load = of_kind((uint32_t)first_item(me));
+    int64_t bd = 0;
+    int32_t x = (int32_t)MEM_R32(sprite(me) + 56), z = (int32_t)MEM_R32(sprite(me) + 64);
+    if (MEM_R16(MANY(me)) >= LOAD_MOST) return -1;
+    for (int i = 0; i < 20; i++) {
+        uint32_t a = COWS_AT + (uint32_t)i * 184, f = MEM_R32(a + 52), id = MEM_R16(a);
+        int cow = id <= 354, busy = 0;
+        if (!id || MEM_R16(a + 48) != area || (f & 0x20400u) || !(mine & (cow ? COWS : SHEEP)) || (load >= 0 && load != (cow ? 1 : 2))) continue;
+        int gives = (id == 354 || id == 357) && (f & 0x10000u ? MEM_R16(a + 180) >= 7 : !(f & 8u) && (f & 0x10u));
+        if ((f & 4u) && !gives) continue;
+        for (int k = 0; k < SPRITE_COUNT; k++) {
+            uint32_t o = sprite(k);
+            busy |= k != me && MEM_R16(o + 38) == 10 && MEM_R16(o + 48) == area && MEM_R16(o + 40) && (int16_t)MEM_R16(o + 186) == i && !(MEM_R16(o + 184) & 0x200u) == (area != FARM_KIND);
+        }
+        if (busy) continue;
+        int64_t dx = (int32_t)MEM_R32(a + 56) - x, dz = (int32_t)MEM_R32(a + 64) - z, d = (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) + (cow ? 0 : 100000);
+        if (best < 0 || d < bd) { best = i; bd = d; }
+    }
+    return best;
+}
+static int own_pick(CPU *c, int area, int what) { return (int16_t)game_call(c, PICK, (uint32_t)area, (uint32_t)what); }
+static int coop_work(CPU *c) { return (MEM_R16(CHICKEN_FEED) && own_pick(c, COOP_KIND, 1) >= 0) || own_pick(c, COOP_KIND, 8) >= 0; }
+static int barn_work(CPU *c, int me) { return (MEM_R16(FODDER) && own_pick(c, ANIMALS_KIND, 1) >= 0) || next_animal(me, ANIMALS_KIND) >= 0; }
+
+/* the box to fill next: the nearest of a few drawn (80110CE8, 80110DA0: where the barn's and the coop's are) */
+static int near_box(CPU *c, uint32_t rec, int area) {
+    int best = -1;
+    int64_t bd = 0;
+    for (int k = 0; k < 16; k++) {
+        int i = own_pick(c, area, 1), group = i == 20 ? 4 : i == 21 ? 5 : i / 5;
+        if (i < 0) return -1;
+        uint32_t t = (area == COOP_KIND ? 0x80127EC0u : 0x80127E60u) + (uint32_t)group * 16u;
+        int row = i >= 20 ? 0 : i % 5;
+        int64_t dx = (int32_t)MEM_R32(t) + (area == COOP_KIND ? row * 400 : 0) - (int32_t)MEM_R32(rec + 56), dz = (int32_t)MEM_R32(t + 8) + (area == COOP_KIND ? 0 : row * 600) - (int32_t)MEM_R32(rec + 64);
+        int64_t d = (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz);
+        if (best < 0 || d < bd) { best = i; bd = d; }
+    }
+    return best;
+}
+/* entry of 80110944 (a0 the area, a1 what is to do: 1 to feed, 2 to brush, 4 to milk or shear, 8 eggs): which animal, which
+ * egg, drawn by lot. Only what is this sprite's to do, and not one another is at. 1: done here */
+static int picking;
 int sprite_picks(CPU *c) {
-    static int inside;
-    uint32_t ra = c->r[31], a0 = c->r[4], a1 = c->r[5], me = ra == 0x8010FC54u ? c->r[17] : ra == 0x8010FF48u ? c->r[16] : 0;
-    if (inside || !g_cfg.spritehire || g_view2_run || index_of(me) < 0) return 0;
-    inside = 1;
-    for (int k = 0; k < 12; k++) {
-        c->r[4] = a0;
-        c->r[5] = a1;
-        call_addr(c, 0x80110944u);
-        int got = (int16_t)c->r[2], busy = 0;
+    uint32_t ra = c->r[31], rec;
+    int area = (int16_t)c->r[4], what = (int)(c->r[5] & 0xFFFFu), me, got = -1;
+    if (picking || !g_cfg.spritehire || g_view2_run) return 0;
+    switch (ra) {
+    case 0x8010FC54u: rec = c->r[17]; break;
+    case 0x8010EFCCu: case 0x8010F004u: case 0x8010F030u: case 0x8010F054u: case 0x8010F168u: case 0x8010F190u: case 0x8010F21Cu:
+    case 0x8010F93Cu: case 0x8010FA08u: case 0x8010FA6Cu: case 0x8010FF48u: rec = c->r[16]; break;
+    default: return 0;
+    }
+    if ((me = index_of(rec)) < 0) return 0;
+    loads_ready();
+    picking = 1;
+    int mine = duties(me), all = mine == (HENS | COWS | SHEEP), out = area == FARM_KIND;
+    if (area == ANIMALS_KIND && ra < 0x8010F100u && all && coop_work(c)) got = -1;           /* (from the farm: the hens first) */
+    else if (area == ANIMALS_KIND && !(mine & (COWS | SHEEP))) got = -1;
+    else if (area == COOP_KIND && !(mine & HENS)) got = -1;
+    else if (what & 6) {
+        got = next_animal(me, area);
+        if (got < 0 && (what & 8) && (mine & HENS)) got = own_pick(c, area, 8);
+        if (got < 0 && ra == 0x8010F21Cu && (mine & (COWS | SHEEP)) && barn_work(c, me)) got = 0;       /* (out to the farm, and on to the barn: sprite_update) */
+    } else if (out && !(mine & HENS)) got = -1;
+    else if (what == 8 && ra == 0x8010FF48u && MEM_R16(MANY(me)) >= LOAD_MOST) got = -1;
+    else if (what == 1 && (area == ANIMALS_KIND || area == COOP_KIND)) got = near_box(c, rec, area);
+    else for (int k = 0; k < 12; k++) {
+        got = own_pick(c, area, what);
+        int busy = 0;
         if (got < 0) break;
         for (int i = 0; i < SPRITE_COUNT; i++) {
             uint32_t o = sprite(i);
-            busy |= o != me && MEM_R16(o + 38) == 10 && MEM_R16(o + 40) && MEM_R16(o + 48) == MEM_R16(me + 48) && (int16_t)MEM_R16(o + 186) == got && (MEM_R16(o + 184) & 0x300u) == (MEM_R16(me + 184) & 0x300u);
+            busy |= i != me && MEM_R16(o + 38) == 10 && MEM_R16(o + 40) && MEM_R16(o + 48) == MEM_R16(rec + 48) && (int16_t)MEM_R16(o + 186) == got && (MEM_R16(o + 184) & 0x300u) == (MEM_R16(rec + 184) & 0x300u);
         }
         if (!busy) break;
     }
-    inside = 0;
+    picking = 0;
+    c->r[2] = (uint32_t)got;
     c->r[31] = ra;
     return 1;
 }
-/* entry of 800F3BCC (a0 a thing for the bin) from a sprite's shipping (back at 80110134, 8010D9D4): what comes of the animals has been through
- * the maker, if there is one */
+/* entry of 800F3BCC (a0 a thing for the bin) from a sprite's shipping (back at 80110134, 8010D9D4) out of sight: what comes of
+ * the animals has been through the maker, if there is one */
 void sprite_ships(CPU *c) {
-    static const uint16_t MADE[][3] = { { 290, 136, 0 }, { 291, 137, 0 }, { 292, 138, 0 }, { 232, 229, 0 }, { NEW_ITEM + ITEM_EGG_P, NEW_ITEM + ITEM_MAYO_P, 0 }, { NEW_ITEM + ITEM_EGG_X, NEW_ITEM + ITEM_MAYO_X, 0 },
-        { 139, 142, 1 }, { 140, 143, 1 }, { 141, 144, 1 }, { 227, 228, 1 }, { NEW_ITEM + ITEM_MILK_P, NEW_ITEM + ITEM_CHEESE_P, 1 }, { NEW_ITEM + ITEM_MILK_X, NEW_ITEM + ITEM_CHEESE_X, 1 },
-        { 145, 148, 2 }, { 146, 149, 2 }, { 147, 150, 2 }, { 231, 230, 2 }, { NEW_ITEM + ITEM_WOOL_P, NEW_ITEM + ITEM_YARN_P, 2 }, { NEW_ITEM + ITEM_WOOL_X, NEW_ITEM + ITEM_YARN_X, 2 } };
-    static const uint32_t MAKER[3] = { 0x100000u, 0x100u, 0x200u };
     if (!g_cfg.spritehire || g_view2_run || (c->r[31] != 0x80110134u && c->r[31] != 0x8010D9D4u)) return;
-    for (unsigned i = 0; i < sizeof MADE / sizeof *MADE; i++)
-        if ((c->r[4] & 0xFFFFu) == MADE[i][0] && MEM_R32(OWNED_BITS) & MAKER[MADE[i][2]]) { c->r[4] = MADE[i][1]; return; }
+    c->r[4] = made_of(c->r[4] & 0xFFFFu);
+}
+/* all it has with it shipped: the night, another job, the farmer gone from there */
+static void unload(CPU *c, uint32_t rec) {
+    int i = index_of(rec);
+    if (i < 0) return;
+    loads_ready();
+    for (int k = 0; k < MEM_R16(MANY(i)) && k < LOAD_MOST; k++) game_call(c, SHIP, made_of(MEM_R16(THING(i, k))), 0);
+    int phase = MEM_R16(PHASE(i));
+    if (MEM_R16(MANY(i)) || phase) {
+        for (uint32_t k = 0; k < 24; k += 2) MEM_W16(PHASE(i) + k, 0);
+        if (phase || MEM_R16(rec + 38) == 10) { game_call(c, EMPTY_HANDS, rec, 0); if (MEM_R16(rec + 38) == 10) MEM_W16(rec + 40, 0); }
+    }
+}
+/* entry of 8010D314 (a0 a sprite not in sight, its work of a while done at once) */
+void sprite_away(CPU *c) {
+    uint32_t rec = c->r[4];
+    if (!g_cfg.spritehire || g_view2_run || index_of(rec) < 0) return;
+    unload(c, rec);
+    if (made_row(MEM_R16(rec + 182)) >= 0) { game_call(c, SHIP, made_of(MEM_R16(rec + 182)), 0); game_call(c, EMPTY_HANDS, rec, 0); }
+}
+static void go_to(CPU *c, uint32_t rec, int32_t x, int32_t z) {
+    uint32_t regs[32], hi = c->hi, lo = c->lo;
+    memcpy(regs, c->r, sizeof regs);
+    c->r[29] -= 0x80;
+    MEM_W32(c->r[29] + 16, 0);
+    c->r[4] = rec; c->r[5] = (uint32_t)x; c->r[6] = 0; c->r[7] = (uint32_t)z;
+    call_addr(c, GO_TO);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+    MEM_W16(rec + 46, 1000);            /* (the way picked at once) */
+}
+static void stand(CPU *c, uint32_t rec) {
+    uint32_t regs[32], hi = c->hi, lo = c->lo;
+    memcpy(regs, c->r, sizeof regs);
+    c->r[29] -= 0x80;
+    c->r[4] = 4; c->r[5] = rec + 72; c->r[6] = 0;
+    call_addr(c, STANDS);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+}
+static void step_to(int i, int phase) { MEM_W16(PHASE(i), (uint16_t)phase); MEM_W16(WAITED(i), 0); }
+/* a thing over its head: the area has the pictures of what its animals give (801110CC), not of what the makers make of
+ * it: ours then, in up to 4 places */
+#define HELD_DATA(k) (0x8001CD00u + (uint32_t)(k) * 200u)        /* (the sprinklers' place: they are not here) */
+#define HELD_FOOT 40
+static void hold(uint32_t rec, int item) {
+    static int owner[4] = { -1, -1, -1, -1 };
+    int me = index_of(rec), k = -1;
+    uint8_t dots[512];
+    uint16_t pal[16];
+    MEM_W16(rec + 182, (uint16_t)item);
+    MEM_W32(rec + 220, 0);
+    if (!item || made_row((uint32_t)item) >= 0 || !animals_kind(MEM_R16(AREA_KIND)) || !in_view(rec)) return;
+    for (int i = 0; i < 4; i++) if (owner[i] == me) k = i;
+    for (int i = 0; i < 4 && k < 0; i++) if (owner[i] < 0 || MEM_R16(PHASE(owner[i])) < MADE_IT) k = i;
+    if (k < 0 || !item_dots(item, dots, pal)) return;
+    owner[k] = me;
+    own_picture(rec + 200, HELD_DATA(k), dots, HELD_FOOT, pal, 960 + k * 8, 0, 32 + k);
+}
+/* another one is at that maker */
+static int maker_taken(int me, int kind) {
+    for (int i = 0; i < SPRITE_COUNT; i++) if (i != me && MEM_R16(PHASE(i)) == MAKING && of_kind((uint32_t)first_item(i)) == kind) return 1;
+    return 0;
+}
+static int bin_x(int house) { return house == COOP_KIND ? MEM_R16(COOP_BIG_AT) ? 1600 : 550 : house == ANIMALS_KIND ? -200 : -5000; }
+static int bin_z(int house) { return house == COOP_KIND ? MEM_R16(COOP_BIG_AT) ? -2150 : -2400 : house == ANIMALS_KIND ? -2500 : 1450; }
+/* it has gathered what there was: off with it */
+static void carry(CPU *c, int i) {
+    uint32_t rec = sprite(i);
+    int kind = of_kind((uint32_t)first_item(i)), house = MEM_R16(rec + 48);
+    MEM_W16(rec + 182, (uint16_t)first_item(i));
+    MEM_W32(rec + 220, 0);
+    if (!has_maker(kind)) { step_to(i, TO_BIN); go_to(c, rec, bin_x(house), bin_z(house)); }
+    else if (house != MAKERS[kind].house) { step_to(i, TO_DOOR); if (kind) go_to(c, rec, 1100, 3300); else go_to(c, rec, -6000, -6900); }
+    else { step_to(i, TO_MAKER); go_to(c, rec, MAKERS[kind].x, MAKERS[kind].z); }
+}
+static void carrying(CPU *c, int i) {
+    uint32_t rec = sprite(i);
+    int phase = MEM_R16(PHASE(i)), kind = of_kind((uint32_t)first_item(i)), house = MEM_R16(rec + 48), waited = MEM_R16(WAITED(i)) + 1;
+    MEM_W16(WAITED(i), (uint16_t)waited);
+    if (waited > LOST) { LOGI("sprites: %d lost its way", i); unload(c, rec); return; }
+    switch (phase) {
+    case TO_DOOR:                               /* (the game's own walk through a door: 8010EE5C) */
+        if (house != MAKERS[kind].house) { MEM_W32(rec + 52, MEM_R32(rec + 52) | (kind ? 0x04000000u : 0x20000000u)); game_call(c, WALKS, rec, 230); return; }
+        MEM_W32(rec + 52, MEM_R32(rec + 52) & 0xC3FFFFFFu);
+        step_to(i, TO_MAKER);
+        go_to(c, rec, MAKERS[kind].x, MAKERS[kind].z);
+        return;
+    case TO_MAKER: {
+        int32_t dx = MAKERS[kind].x - (int32_t)MEM_R32(rec + 56), dz = MAKERS[kind].z - (int32_t)MEM_R32(rec + 64);
+        if (dx > -1000 && dx < 1000 && dz > -1000 && dz < 1000 && maker_taken(i, kind)) { stand(c, rec); MEM_W16(rec + 36, 15); MEM_W16(rec + 46, 1000); return; }
+        if (!game_call(c, WALKS, rec, 120)) return;
+        MEM_W16(rec + 34, 2);                   /* (they stand by the far wall) */
+        game_call(c, EMPTY_HANDS, rec, 0);
+        step_to(i, MAKING);
+        if (in_view(rec)) game_call(c, SOUND, 7, 0);
+        return;
+    }
+    case MAKING:
+        stand(c, rec);
+        MEM_W16(rec + 36, waited < 40 ? 9 : 0);
+        if (waited < MAKING_TIME) return;
+        for (int k = 0; k < MEM_R16(MANY(i)); k++) MEM_W16(THING(i, k), (uint16_t)made_of(MEM_R16(THING(i, k))));
+        hold(rec, first_item(i));
+        if (in_view(rec)) game_call(c, SOUND, 7, 0);
+        step_to(i, MADE_IT);
+        return;
+    case MADE_IT:
+        if (!game_call(c, HOLDS_UP, rec, MEM_R16(rec + 182))) return;
+        step_to(i, TO_BIN);
+        go_to(c, rec, bin_x(house), bin_z(house));
+        return;
+    default:
+        if (!(waited & 127)) hold(rec, first_item(i));      /* (a menu may have been over it) */
+        if (!game_call(c, WALKS, rec, 600)) return;
+        MEM_W16(rec + 182, (uint16_t)first_item(i));
+        for (int k = 1; k < MEM_R16(MANY(i)); k++) game_call(c, SHIP, MEM_R16(THING(i, k)), 0);
+        game_call(c, 0x80110118u, rec, 0);      /* the one in its hands: the game's own, with its sound */
+        LOGI("sprites: %d shipped %d of %d", i, MEM_R16(MANY(i)), first_item(i));
+        for (uint32_t k = 0; k < 24; k += 2) MEM_W16(PHASE(i) + k, 0);
+        MEM_W16(rec + 40, 0);
+        return;
+    }
+}
+/* entries of 8010FBC4 (the cows and sheep, one after the other) and 8010FEF8 (the eggs); a0 the sprite, v0 1 nothing more to
+ * do. Each thing is put with the others instead of brought to the bin. 1: done here */
+int sprite_gathers(CPU *c, uint32_t at) {
+    static int inside;
+    uint32_t rec = c->r[4], a1 = c->r[5], ra = c->r[31];
+    int i = index_of(rec), eggs = at == EGGS;
+    if (inside || !g_cfg.spritehire || g_view2_run || i < 0) return 0;
+    loads_ready();
+    if (MEM_R16(PHASE(i)) > TO_BIN || MEM_R16(MANY(i)) > LOAD_MOST) { for (uint32_t k = 0; k < 24; k += 2) MEM_W16(PHASE(i) + k, 0); }
+    c->r[2] = 0;
+    if (MEM_R16(PHASE(i))) { carrying(c, i); c->r[2] = 0; return 1; }
+    int item = MEM_R16(rec + 182), state = MEM_R16(rec + 40);
+    if (made_row((uint32_t)item) >= 0 && state == (eggs ? 4 : 5)) {
+        int n = MEM_R16(MANY(i));
+        if (n < LOAD_MOST) { MEM_W16(THING(i, n), (uint16_t)item); MEM_W16(MANY(i), (uint16_t)(n + 1)); }
+        else game_call(c, SHIP, made_of((uint32_t)item), 0);
+        game_call(c, EMPTY_HANDS, rec, 0);
+        MEM_W16(rec + 186, 0xFFFF);
+        MEM_W16(rec + 40, 0);
+    }
+    inside = 1;
+    c->r[4] = rec;
+    c->r[5] = a1;
+    call_addr(c, at);
+    inside = 0;
+    if (c->r[2] == 1 && MEM_R16(MANY(i))) { carry(c, i); c->r[2] = 0; }
+    c->r[31] = ra;
+    return 1;
+}
+/* entry of 8010F8E4 (a0 the sprite, a1 1 the barn; v0 1 done): it feeds, a trip to the fodder for each box. Here it takes
+ * enough for them all: a box filled (state 5 done), on to the next. 1: done here */
+int sprite_feeds(CPU *c) {
+    static int inside;
+    uint32_t rec = c->r[4], barn = c->r[5], ra = c->r[31];
+    if (inside || !g_cfg.spritehire || g_view2_run || index_of(rec) < 0) return 0;
+    int was = MEM_R16(rec + 40);
+    inside = 1;
+    call_addr(c, 0x8010F8E4u);
+    inside = 0;
+    c->r[31] = ra;
+    if (was != 5 || MEM_R16(rec + 40) || c->r[2] == 1) return 1;
+    uint32_t done = c->r[2];
+    picking = 1;
+    int more = own_pick(c, barn ? ANIMALS_KIND : COOP_KIND, 1) >= 0;
+    picking = 0;
+    if (more && game_call(c, barn ? 0x800F3A18u : 0x800F3BA0u, 1, 0)) { MEM_W16(rec + 182, barn ? 104 : 107); MEM_W16(rec + 40, 3); }
+    c->r[2] = done;
+    return 1;
+}
+/* the farmer comes into the barn or the coop: the ones with something to do there are at it */
+static void be_there(CPU *c, int kind) {
+    int hour = MEM_R16(HOUR), n = 0;
+    if (hour < 6 || hour >= 20) return;
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        uint32_t rec = sprite(i);
+        int action = MEM_R16(rec + 38), mine = duties(i);
+        if (!with_animals(rec) || action == 12 || MEM_R16(rec + 48) == kind || MEM_R16(rec + 48) == HOUSE_KIND || (action == 10 && MEM_R16(rec + 48) != FARM_KIND)) continue;
+        if (kind == COOP_KIND ? !(mine & HENS) || !coop_work(c) : !(mine & (COWS | SHEEP)) || !barn_work(c, i)) continue;
+        unload(c, rec);
+        game_call(c, EMPTY_HANDS, rec, 0);
+        MEM_W16(rec + 48, (uint16_t)kind);
+        MEM_W32(rec + 56, (uint32_t)(kind == COOP_KIND ? -900 + n * 400 : -1300 + n * 500));
+        MEM_W32(rec + 60, 0);
+        MEM_W32(rec + 64, (uint32_t)(kind == COOP_KIND ? -1500 : 1850));
+        MEM_W16(rec + 184, (uint16_t)((MEM_R16(rec + 184) & ~0x140u) | 0x200u));
+        MEM_W16(rec + 186, 0xFFFF);
+        MEM_W16(rec + 190, 0);
+        MEM_W32(rec + 52, MEM_R32(rec + 52) & ~0x800u);
+        game_call(c, START_ACTION, rec, 10);
+        MEM_W16(rec + 40, 0);
+        n++;
+    }
 }
 
 /* a sprite's frame (entry of 8010CD80, a0 the sprite; its caller moves it next with 8010CAA8): one
@@ -280,7 +600,14 @@ void sprite_update(CPU *c) {
     static int busy;
     uint32_t rec = c->r[4];
     uint16_t action = MEM_R16(rec + 38);
-    if (busy || !g_cfg.spritehire || g_view2_run || action < 8 || action > 11) return;
+    if (busy || !g_cfg.spritehire || g_view2_run || index_of(rec) < 0) return;
+    loads_ready();
+    if (action != 10 && MEM_R16(MANY(index_of(rec)))) unload(c, rec);
+    if (action < 8 || action > 11) return;
+    if (action == 10 && MEM_R16(rec + 48) == FARM_KIND && (MEM_R16(rec + 184) & 0x100u) && !MEM_R16(rec + 40) && !MEM_R16(MANY(index_of(rec))) && (duties(index_of(rec)) & (COWS | SHEEP)) && barn_work(c, index_of(rec))) {
+        MEM_W16(rec + 184, (uint16_t)((MEM_R16(rec + 184) & ~0x100u) | 0x200u));       /* (there is more to do in the barn) */
+        MEM_W16(rec + 186, 0xFFFF);
+    }
     busy = 1;
     /* each frame puts the sprite on the frame's list of things (count at 80128810, up to 50,
      * cleared each frame by 800BE2B8): the extra frames' entries are dropped, or the list is
@@ -557,9 +884,9 @@ uint32_t sprite_days_answer(CPU *c, uint32_t answer) {
         return 0;
     }
     if (phase != DAYS) return answer;
-    if (answer != 1 && answer != 2) { phase = NONE; return 4; }
-    hire_days = answer == 1 ? 8 : 31;
-    cost = how_many * (answer == 1 ? WEEK_PRICE : MONTH_PRICE);
+    if (answer < 1 || answer > 3) { phase = NONE; return 4; }
+    hire_days = answer == 1 ? 8 : answer == 2 ? 15 : 31;
+    cost = how_many * (answer == 1 ? WEEK_PRICE : answer == 2 ? TWO_WEEKS_PRICE : MONTH_PRICE);
     if ((int32_t)MEM_R32(MONEY) < cost) {
         phase = NO_MONEY;
         want_text = T_NO_MONEY;     /* in place of the "never mind" one */
@@ -674,16 +1001,17 @@ static int job_of(uint32_t rec) {
 }
 
 /* the job menu: the first line says how many are at each job; the first answer picks what to do
- * (left / right: the three jobs, renew 1 week, renew 30 days, dismiss), the second how many of
+ * (left / right: the three jobs, renew 1 or 2 weeks or 30 days, dismiss), the second how many of
  * them (left / right: 1 .. all under contract, the one talked to first), the third leaves (with
  * the days left) */
-#define PICK_RENEW 4               /* 4 renew 1 week, 5 renew 30 days */
-#define PICK_DISMISS 6
-#define PICKS 6
+#define PICK_RENEW 4               /* 4 renew 1 week, 5 2 weeks, 6 30 days */
+#define PICK_DISMISS 7
+#define PICKS 7
 #define PICK_FIELD 26              /* the answers' glyphs (padded): rewritten in place by left / right */
 #define MANY_FIELD 22
 
-static int pick_price(void) { return many * (job_pick == 5 ? MONTH_PRICE : WEEK_PRICE); }
+static int is_renewal(int pick) { return pick >= PICK_RENEW && pick < PICK_DISMISS; }
+static int pick_price(void) { return many * (job_pick == 6 ? MONTH_PRICE : job_pick == 5 ? TWO_WEEKS_PRICE : WEEK_PRICE); }
 
 static uint32_t put_job_pick(uint32_t at) {
     uint32_t start = at;
@@ -692,8 +1020,8 @@ static uint32_t put_job_pick(uint32_t at) {
     if (job_pick == PICK_DISMISS) {
         at = put_words(at, GAME_PT ? "< Dispensar >" : "< Dismiss >");
     } else if (job_pick >= PICK_RENEW) {
-        if (GAME_PT) at = put_words(at, job_pick == 5 ? "Renovar < 30 dias > " : "Renovar < 1 semana > ");
-        else at = put_words(at, job_pick == 5 ? "Renew < 30 days > " : "Renew < 1 week > ");
+        if (GAME_PT) at = put_words(at, job_pick == 6 ? "Renovar < 30 dias > " : job_pick == 5 ? "Renovar < 2 semanas > " : "Renovar < 1 semana > ");
+        else at = put_words(at, job_pick == 6 ? "Renew < 30 days > " : job_pick == 5 ? "Renew < 2 weeks > " : "Renew < 1 week > ");
         at = put_number(at, pick_price());
         at = put_words(at, "G");
     } else {
@@ -759,6 +1087,8 @@ void sprite_text_loaded(void) {
     case T_DAYS:
         at = put_words(at, "Por quanto tempo vamos\ntrabalhar, budum?| 1 semana, ");
         at = put_number(at, how_many * WEEK_PRICE);
+        at = put_words(at, "G\n 2 semanas, ");
+        at = put_number(at, how_many * TWO_WEEKS_PRICE);
         at = put_words(at, "G\n 30 dias, ");
         at = put_number(at, how_many * MONTH_PRICE);
         at = put_words(at, "G\n Ah, deixa para lá.");
@@ -796,6 +1126,8 @@ void sprite_text_loaded(void) {
     case T_DAYS:
         at = put_words(at, "How long should we work,\nbudum?| 1 week, ");
         at = put_number(at, how_many * WEEK_PRICE);
+        at = put_words(at, "G\n 2 weeks, ");
+        at = put_number(at, how_many * TWO_WEEKS_PRICE);
         at = put_words(at, "G\n 30 days, ");
         at = put_number(at, how_many * MONTH_PRICE);
         at = put_words(at, "G\n Oh, never mind.");
@@ -979,9 +1311,9 @@ void sprite_menu_answered(CPU *c, uint32_t answer) {
         return;
     }
     if (job_pick >= PICK_RENEW) {
-        /* renew: that many under contract (the one talked to first) get 7 or 30 more days for
+        /* renew: that many under contract (the one talked to first) get 7, 14 or 30 more days for
          * the price shown (talk again to see the days: no text can follow the answer) */
-        int month = job_pick == 5, price = pick_price();
+        int days = job_pick == 6 ? 30 : job_pick == 5 ? 14 : 7, price = pick_price();
         if ((int32_t)MEM_R32(MONEY) < price) {
             LOGI("sprites: renewing %d needs %dG", n, price);
             return;
@@ -991,10 +1323,10 @@ void sprite_menu_answered(CPU *c, uint32_t answer) {
         for (int k = -1; k < SPRITE_COUNT && left > 0; k++) {
             uint32_t rec = k < 0 ? job_sprite : in_order(k);
             if ((k >= 0 && rec == job_sprite) || !under_contract(rec)) continue;
-            MEM_W16(rec + 180, (uint16_t)(MEM_R16(rec + 180) + (month ? 30 : 7)));
+            MEM_W16(rec + 180, (uint16_t)(MEM_R16(rec + 180) + days));
             left--;
         }
-        LOGI("sprites: %d renewed for %d days (%dG)", n, month ? 30 : 7, price);
+        LOGI("sprites: %d renewed for %d days (%dG)", n, days, price);
         return;
     }
     send_to_job(c, (uint32_t)job_pick, n);
@@ -1012,9 +1344,9 @@ void sprite_text_tick(CPU *c) {
         uint16_t line = MEM_R16(MENU_CURSOR);
         int most_many = renew_count > 0 ? renew_count : 1;
         if (line == 0) {
-            int was_renew = job_pick == PICK_RENEW || job_pick == 5;
+            int was_renew = is_renewal(job_pick);
             job_pick = pressed & PAD_RIGHT ? job_pick % PICKS + 1 : (job_pick + PICKS - 2) % PICKS + 1;
-            int is_renew = job_pick == PICK_RENEW || job_pick == 5;
+            int is_renew = is_renewal(job_pick);
             /* a renewal is for all of them unless fewer are picked; the rest start at 1 */
             if (is_renew && !was_renew) many = most_many;
             else if (!is_renew && was_renew) many = 1;
@@ -1023,7 +1355,7 @@ void sprite_text_tick(CPU *c) {
         } else if (line == 1) {
             many = pressed & PAD_RIGHT ? (many >= most_many ? 1 : many + 1) : (many <= 1 ? most_many : many - 1);
             put_many((uint32_t)many_at);
-            if (job_pick == PICK_RENEW || job_pick == 5) put_job_pick((uint32_t)job_at);
+            if (is_renewal(job_pick)) put_job_pick((uint32_t)job_at);
         } else return;
         game_call(c, SOUND, 5, 0);
         return;
@@ -1044,7 +1376,6 @@ void sprite_text_tick(CPU *c) {
 #define NOTEBOOK_X 400
 #define NOTEBOOK_Y (-330)
 #define NOTEBOOK_Z (-780)
-#define HOUSE_KIND 40
 #define FRIEND 50
 /* a book with a green cover, on their table */
 static const char *const BOOK[14] = {
@@ -1120,7 +1451,7 @@ SpriteLine sprite_line(int i) {
     l.job = !under_contract(rec) ? 0 : clearing(rec) ? 4 : job_of(rec) + 1;
     return l;
 }
-int sprite_days_price(int days) { return days == 7 ? WEEK_PRICE : days == 14 ? 300 : MONTH_PRICE; }
+int sprite_days_price(int days) { return days == 7 ? WEEK_PRICE : days == 14 ? TWO_WEEKS_PRICE : MONTH_PRICE; }
 /* asked from the bottom screen: a job for one that works already, or the ones marked hired (or kept on) for so many days */
 void sprite_board_job(int i, int job) { if (i >= 0 && i < SPRITE_COUNT && !wanted) { memset(&board, 0, sizeof board); board.job[i] = (uint8_t)job; board.mark[i] = 1; wanted = 1; } }
 void sprite_board_hire(const uint8_t *job, int days) { if (wanted) return; for (int i = 0; i < SPRITE_COUNT; i++) { board.job[i] = job[i]; board.mark[i] = job[i] != 0; } board.days = days; wanted = 2; }
@@ -1159,6 +1490,11 @@ void sprite_tick(CPU *c) {
     static unsigned ticks;
     if (g_view2_run || !g_cfg.spritehire) return;
     board_tick(c);
+    {
+        static int area_was = -1;
+        int kind = MEM_R16(AREA_KIND);
+        if (!MEM_R32(0x800A0490u) && kind != area_was) { area_was = kind; if (animals_kind((uint32_t)kind)) be_there(c, kind); }
+    }
     int hour = MEM_R16(HOUR), day = MEM_R16(DATE) * 120 + MEM_R16(DATE + 2) * 30 + MEM_R16(DATE + 4);
     if (hour >= 7 && hour < 21) weather_today = MEM_R16(WEATHER);
     if (!MEM_R16(DATE + 2) && MEM_R16(0x80071A8Au) == 251 && !tea()) { MEM_W16(KEPT_TEA, (uint16_t)(MEM_R16(DATE) + 1)); mine_says("The sprites work faster all Spring!"); }       /* (the tea they give at the end of it) */
@@ -1166,13 +1502,18 @@ void sprite_tick(CPU *c) {
     int hand = 0;
     for (int i = 0; i < SPRITE_COUNT; i++) hand |= under_contract(sprite(i)) && MEM_R16(sprite(i) + 184) & 4u && skill(sprite(i), 2) >= SKILLED;
     if (!hand) return;
-    if (seen_day != day) {
-        seen_day = day;
+    static int cared = -1;
+    int farm = MEM_R16(AREA_KIND) == FARM_KIND && !MEM_R32(0x800A0490u);          /* (only there is it known where they can stand) */
+    if (cared != day) {
+        cared = day;
         for (uint32_t i = 0; i < 20; i++) { uint32_t a = 0x800749F4u + i * 184; if (MEM_R16(a)) MEM_W32(a + 52, MEM_R32(a + 52) | 6u); }     /* talked to, brushed */
-        int fine = weather_today == 0 && MEM_R16(DATE + 2) != 3;
+    }
+    if (seen_day != day && farm && hour < 18) {
+        seen_day = day;
+        int fine = !MEM_R16(WEATHER) && MEM_R16(DATE + 2) != 3;
         if (bell_send_all(fine)) mine_says(fine ? "The sprites let the animals out." : "The sprites keep the animals in.");
     }
-    if (hour >= 18 && in_by != day) { in_by = day; if (bell_send_all(0)) mine_says("The sprites brought the animals in."); }
+    if (hour >= 18 && in_by != day && farm) { in_by = day; if (bell_send_all(0)) mine_says("The sprites brought the animals in."); }
 }
 
 void sprite_debug(int what) {
