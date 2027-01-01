@@ -202,7 +202,8 @@ void crops_menu_answered(uint32_t answer) {
 }
 
 /* The vase (80070D0E its flower, bit 1 of 80070D30 it is there) knows the game's flowers alone, 81-85: the sunsweet stands in it as
- * the toy flower, whose kind it is, and is given back as itself (entry of 800F4B5C; 800C7D90) */
+ * the toy flower, whose kind it is, and is given back as itself (entry of 800F4B5C; 800C7D90). It is seen as itself too: the vase's
+ * pictures (the record 80070790) have the toy flower by itself, 28 by 22 dots, and ours is put over it while it stands there */
 #define TOY_FLOWER 84
 uint32_t vase_takes(uint32_t item) {
     int ours = (item & 0xFFFF) == NEW_ITEM + ITEM_SUNSWEET;
@@ -213,4 +214,61 @@ uint32_t vase_gives(uint32_t item) {
     if (item != TOY_FLOWER || !MEM_R16(KEPT_VASE)) return item;
     MEM_W16(KEPT_VASE, 0);
     return NEW_ITEM + ITEM_SUNSWEET;
+}
+#define VASE_RECTS (0x80070790u + 28)     /* -> x, y, w, h, 8 bytes each: 10 the toy flower's, 11 its colours' */
+static const uint16_t *vase_vram(int x, int y, int w, int h) {
+#ifdef __3DS__
+    return gpu_vram_rect(x, y, w, h) + y * 1024 + x;
+#else
+    (void)w, (void)h;
+    return gpu_vram() + y * 1024 + x;
+#endif
+}
+static void vase_send(int x, int y, int w, int h, const uint16_t *v) {
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)y << 16 | (uint32_t)x);
+    gpu_write_gp0((uint32_t)h << 16 | (uint32_t)w);
+    for (int i = 0; i < w * h; i += 2) gpu_write_gp0(v[i] | (uint32_t)v[i + 1] << 16);
+}
+/* 800F63F0 (the vase is about to be drawn; flower: what is in it) */
+void vase_drawn(uint32_t flower) {
+    enum { W = 7, H = 22, UP = 10 };
+    static uint32_t last, kept;
+    static uint16_t ours[W * H], our_pal[16], game[W * H], game_pal[16];
+    static int have, saved;
+    uint32_t now = (uint32_t)frame_count(), want = MEM_R16(KEPT_VASE);
+    if (flower != TOY_FLOWER || g_view2_run) return;
+    int again = now - last > 4 || want != kept || !(now & 127);           /* (a menu, another area: they may be the game's again) */
+    last = now;
+    kept = want;
+    if (!again || (!want && !saved)) return;
+    uint32_t r = MEM_R32(VASE_RECTS);
+    if (r < 0x80000000u || r >= 0x801F0000u || MEM_R16(r + 84) != W || MEM_R16(r + 86) != H || MEM_R16(r + 92) != 16 || MEM_R16(r + 94) != 1) return;
+    int x = MEM_R16(r + 80), y = MEM_R16(r + 82), px = MEM_R16(r + 88), py = MEM_R16(r + 90);
+    if (x + W > 1024 || y + H > 512 || px + 16 > 1024 || py > 511) return;
+    if (!have) {                        /* its upper part: the stem goes into the neck */
+        uint8_t whole[512];
+        if (!item_dots((int)NEW_ITEM + ITEM_SUNSWEET, whole, our_pal)) return;
+        for (int v = 15; v <= 28; v++) for (int u = 0; u < W * 4; u++) {
+            int d = whole[v * 16 + u / 2] >> (u & 1) * 4 & 15;
+            if (v >= 26 && u > (v < 28 ? 20 : 18)) continue;
+            if (v == 28 && u < 14) continue;
+            ours[(v - UP) * W + u / 4] |= (uint16_t)(d << (u & 3) * 4);
+        }
+        have = 1;
+    }
+    uint16_t is[W * H];
+    const uint16_t *from = vase_vram(x, y, W, H);
+    for (int i = 0; i < H; i++) memcpy(is + i * W, from + i * 1024, W * 2);
+    int mine = !memcmp(is, ours, sizeof is);
+    if (!mine && want) {
+        memcpy(game, is, sizeof game);
+        memcpy(game_pal, vase_vram(px, py, 16, 1), sizeof game_pal);
+        saved = 1;
+        vase_send(x, y, W, H, ours);
+        vase_send(px, py, 16, 1, our_pal);
+    } else if (mine && !want) {
+        vase_send(x, y, W, H, game);
+        vase_send(px, py, 16, 1, game_pal);
+    }
 }

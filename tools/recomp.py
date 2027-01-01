@@ -801,7 +801,7 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800DF908: 'R[16] = product_grade(c, R[17]
                                      0x800D0B34: 'if (R[4]) product_born(0, R[4], (int16_t)R[2]);'})
 # the vase takes the flower of ours too, and gives it back (crops.c)
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F4B5C] = 'R[4] = vase_takes(R[4]);'
-MODULE_SITE_HOOKS['GF_FARM'][0x800C7D90] = 'R[2] = vase_gives(R[2]);'
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800C7D90: 'R[2] = vase_gives(R[2]);', 0x800F63F0: 'vase_drawn(R[3]);'})
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F43CC] = 'product_egg_laid(c, R[4]);'
 for a in (0x800D7504, 0x800D753C, 0x800D756C, 0x800F5EE0, 0x800F6118, 0x800F6218, 0x800F62D8, 0x800F64F8, 0x800F6578, 0x800F3C9C,
           0x80111258, 0x80111400, 0x801115A8, 0x80111750, 0x8011184C, 0x80111944):

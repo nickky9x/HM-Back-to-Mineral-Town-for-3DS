@@ -496,6 +496,7 @@ void product_made(uint32_t to, uint32_t of);
 void product_egg_laid(CPU *c, uint32_t item);
 uint32_t vase_takes(uint32_t item);
 uint32_t vase_gives(uint32_t item);
+void vase_drawn(uint32_t flower);
 void product_born(uint32_t of, uint32_t young, int golden);
 uint32_t product_egg_id(uint32_t item);
 uint32_t product_egg_draw(uint32_t item);
