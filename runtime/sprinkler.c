@@ -139,12 +139,16 @@ static int one_picture(uint32_t rec, uint32_t data, const uint8_t *from, int w, 
 }
 #define POST_REC(k) (0x80105800u + (uint32_t)(k) * 48)          /* (the instructions of 80104EC8, as crops.c: room for 8; giant.c has the others) */
 #define POST_DATA(k) (0x80105980u + (uint32_t)(k) * 200)
+/* (what stands on the farm has snow on it in Winter, as the game's wooden posts) */
+static int snowy(void) { return MEM_R16(AREA_KIND) == FARM && MEM_R16(SEASON) == WINTER; }
+static const uint8_t *post_dots(int broken) { return snowy() ? broken ? SNOW_BROKEN_POST_DOTS : SNOW_POST_DOTS : broken ? BROKEN_POST_DOTS : POST_DOTS; }
+static const uint16_t *post_pal(int broken) { return snowy() ? broken ? SNOW_BROKEN_POST_PAL : SNOW_POST_PAL : broken ? BROKEN_POST_PAL : POST_PAL; }
 static int pictures(void) {
     for (int k = 0; k < KINDS; k++)
-        if (!own_picture(REC + (uint32_t)k * 48, DATA + (uint32_t)k * 200, SPRINKLER_DOTS, SPRINKLER_FOOT, SPRINKLER_PAL[k], PLACE_X, PLACE_Y, PLACE_Y + COLOURS_Y + k)) return 0;
+        if (!own_picture(REC + (uint32_t)k * 48, DATA + (uint32_t)k * 200, snowy() ? SNOW_SPRINKLER_DOTS : SPRINKLER_DOTS, SPRINKLER_FOOT, snowy() ? SNOW_SPRINKLER_PAL[k] : SPRINKLER_PAL[k], PLACE_X, PLACE_Y, PLACE_Y + COLOURS_Y + k)) return 0;
     static const int8_t FOOT = 30;
-    return own_picture(POST_REC(0), POST_DATA(0), POST_DOTS, FOOT, POST_PAL, PLACE_X + 8, 0, PLACE_Y + COLOURS_Y + 3)
-        && own_picture(POST_REC(1), POST_DATA(1), BROKEN_POST_DOTS, FOOT, BROKEN_POST_PAL, PLACE_X + 16, 0, PLACE_Y + COLOURS_Y + 4);
+    return own_picture(POST_REC(0), POST_DATA(0), post_dots(0), FOOT, post_pal(0), PLACE_X + 8, 0, PLACE_Y + COLOURS_Y + 3)
+        && own_picture(POST_REC(1), POST_DATA(1), post_dots(1), FOOT, post_pal(1), PLACE_X + 16, 0, PLACE_Y + COLOURS_Y + 4);
 }
 
 /* A post the hammer hit goes down into the ground: whole while the hammer lies on it, then in steps, the top of its picture that
@@ -166,7 +170,7 @@ static uint32_t sinking(uint32_t field, int col, int row) {     /* the record to
         if (step <= 0) return POST_REC(k);
         int down = tall * ((step + SINK_STEP - 1) / SINK_STEP) / 5;
         if (down >= tall) { sinker[i].on = 0; return 0; }
-        if (!one_picture(POST_REC(7), POST_DATA(7), k ? BROKEN_POST_DOTS : POST_DOTS, 8, 31 - down, 7 - 30 + down, k ? BROKEN_POST_PAL : POST_PAL, PLACE_X + 8 + k * 8, 0, PLACE_Y + COLOURS_Y + 3 + k)) return 0;
+        if (!one_picture(POST_REC(7), POST_DATA(7), post_dots(k), 8, 31 - down, 7 - 30 + down, post_pal(k), PLACE_X + 8 + k * 8, 0, PLACE_Y + COLOURS_Y + 3 + k)) return 0;
         return POST_REC(7);
     }
     return 0;
