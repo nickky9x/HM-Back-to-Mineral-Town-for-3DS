@@ -133,19 +133,35 @@ int mine_free_of_rules(void) { return free_of_rules(); }
 uint32_t debug_flags(void) { return g_cfg.debugmode ? cheat : 0; }
 
 /* ------------------------------------------------------------------ a floor */
+/* A wider one (minewide.c) has its squares, 20 a column, and what was dug in them in a place of its own; the game's own
+ * 10 x 10 are not used then */
+static int is_wide(void) { return g_cfg.minewide && mine_is_wide(h16(S_FLOOR) + 1); }
+static int cols(void) { return is_wide() ? (int)MEM_R16(MINE_WIDE + 4) : 10; }
+static int rows(void) { return is_wide() ? (int)MEM_R16(MINE_WIDE + 6) : 10; }
+static __attribute__((noinline)) uint32_t cell(int x, int y) { return is_wide() ? MINE_WIDE + 16 + (uint32_t)(x * 20 + y) : CELLS + (uint32_t)(x * 10 + y); }
+static uint32_t dug_at(int x, int y) { return is_wide() ? MINE_WIDE + 416 + (uint32_t)(x * 20 + y) : SQUARES(h16(MINE), x, y); }     /* 1 dug, 2 the ladder */
 static int32_t find_square(int32_t x, int32_t z, int *col, int *row) {
-    if (x < -2000 || x >= 2000 || z <= -2000 || z > 2000) return 0;
+    if (x < -2000 || z > 2000) return 0;
     *col = (x + 2000) / 400;
     *row = (2000 - z) / 400;
-    return *row < 10;
+    return *col < cols() && *row < rows();
 }
-static uint32_t cell(int x, int y) { return CELLS + (uint32_t)(x * 10 + y); }
+/* how wide a floor is: one in five a hall, one in three somewhat wider */
+static void size_of(int floor, int *w, int *h) {
+    static const uint8_t HALL[4][2] = { { 18, 14 }, { 14, 16 }, { 20, 12 }, { 16, 14 } }, ROOM[3][2] = { { 14, 12 }, { 12, 14 }, { 16, 10 } };
+    *w = *h = 10;
+    if (!g_cfg.minewide || floor <= 0) return;
+    if (floor % 5 == 0) { *w = HALL[floor / 5 % 4][0]; *h = HALL[floor / 5 % 4][1]; }
+    else if (floor % 3 == 0) { *w = ROOM[floor / 3 % 3][0]; *h = ROOM[floor / 3 % 3][1]; }
+}
 static int digs(int x, int y) { uint32_t p = MEM_R32(TILES + (uint32_t)(y * 45 + x) * 4); return p >> 21 == 0x80000000u >> 21 && MEM_R32(p) & 8; }
 
 static void under_feet(int *col, int *row) {        /* the player's square, or the nearest */
     int32_t x = (int32_t)MEM_R32(PLAYER_POS), z = (int32_t)MEM_R32(PLAYER_POS + 8);
-    *col = x < -2000 ? 0 : x >= 2000 ? 9 : (x + 2000) / 400;
-    *row = z > 2000 ? 0 : z <= -2000 ? 9 : (2000 - z) / 400;
+    *col = x < -2000 ? 0 : (x + 2000) / 400;
+    *row = z > 2000 ? 0 : (2000 - z) / 400;
+    if (*col >= cols()) *col = cols() - 1;
+    if (*row >= rows()) *row = rows() - 1;
 }
 
 /* how many: more where the GBA's rooms are bigger */
@@ -160,35 +176,36 @@ static int pit_odds(int f, int kind) {
     return f < 100 ? 5 : f < 200 ? 10 : 15;
 }
 static void make_floor(void) {
-    int floor = h16(S_FLOOR), kind = mine_kind(), px, py, ax = -9, ay = -9, n = 0, order[100];
+    int floor = h16(S_FLOOR), kind = mine_kind(), px, py, ax = -9, ay = -9, n = 0, order[400], w = cols(), h = rows(), wide = is_wide();
     for (uint32_t i = 0; i < 100; i += 4) MEM_W32(CELLS + i, 0);
+    for (int i = 0; i < w * h; i++) MEM_W8(cell(i / h, i % h), 0);
     under_feet(&px, &py);
     if (h16(MINE)) { ax = h16(MINE + 4); ay = h16(MINE + 6); }      /* the ladder up */
-    for (int i = 0; i < 100; i++) {
-        int x = i / 10, y = i % 10;
+    for (int i = 0; i < w * h; i++) {
+        int x = i / h, y = i % h;
         if (!digs(x, y) || (x >= px - 1 && x <= px + 1 && y >= py - 1 && y <= py + 1)) continue;
         if (x >= ax - 1 && x <= ax + 1 && y >= ay - 1 && y <= ay + 1) continue;
         order[n++] = i;
     }
     for (int i = n - 1; i > 0; i--) { int k = (int)roll((uint32_t)i + 1), t = order[i]; order[i] = order[k]; order[k] = t; }
-    int rocks = rocks_of(floor), ladders = 0;
+    int rocks = wide ? w * h * 3 / 10 : rocks_of(floor), ladders = 0;
     const uint8_t *dig = kind == LAKE ? LAKE_DIG[LAKE_DIG_AT[floor]] : SPRING_DIG[SPRING_DIG_AT[floor]];
     for (int i = 0; i < n; i++) {
-        int id = order[i], x = id / 10, y = id % 10;
-        if (i < rocks && i < n - 8) { MEM_W8(CELLS + (uint32_t)id, ROCK); continue; }
-        if (floor < 255 && dig[0] && x > 0 && y > 0 && x < 9 && y < 9 && (roll(256) < dig[0] || (i == n - 1 && !ladders))) { MEM_W8(CELLS + (uint32_t)id, LADDER); ladders++; }
+        int id = order[i], x = id / h, y = id % h;
+        if (i < rocks && i < n - 8) { MEM_W8(cell(x, y), ROCK); continue; }
+        if (floor < 255 && dig[0] && x > 0 && y > 0 && x < w - 1 && y < h - 1 && (roll(256) < dig[0] || (i == n - 1 && !ladders))) { MEM_W8(cell(x, y), LADDER); ladders++; }
     }
     if (floor < 255 && !ladders)                    /* (the last ones were all at the walls) */
         for (int i = n - 1; i >= 0 && !ladders; i--) {
-            int id = order[i], x = id / 10, y = id % 10;
-            if (x > 0 && y > 0 && x < 9 && y < 9) { MEM_W8(CELLS + (uint32_t)id, LADDER); ladders++; }
+            int id = order[i], x = id / h, y = id % h;
+            if (x > 0 && y > 0 && x < w - 1 && y < h - 1) { MEM_W8(cell(x, y), LADDER); ladders++; }
         }
     if (g_cfg.minefinds && floor) {                 /* on squares with nothing: a chest, seldom, and a pitfall that is not seen */
-        int chest = !roll(CHEST_FLOORS) || lucky(), pit = (int)roll(100) < pit_odds(floor, kind) || (pit_odds(floor, kind) && cheat & DEBUG_SURE && g_cfg.debugmode);
+        int chest = !roll((uint32_t)(CHEST_FLOORS * 100 / (w * h))) || lucky(), pit = (int)roll(100) < pit_odds(floor, kind) * (wide ? 2 : 1) || (pit_odds(floor, kind) && cheat & DEBUG_SURE && g_cfg.debugmode);
         for (int i = n - 1; i >= 0 && (chest || pit); i--) {
-            uint32_t at = CELLS + (uint32_t)order[i];
-            int x = order[i] / 10, y = order[i] % 10;
-            if (MEM_R8(at) || x < 1 || y < 1 || x > 8 || y > 8) continue;
+            int x = order[i] / h, y = order[i] % h;
+            uint32_t at = cell(x, y);
+            if (MEM_R8(at) || x < 1 || y < 1 || x > w - 2 || y > h - 2) continue;
             MEM_W8(at, chest ? CHEST : PIT);
             if (chest) chest = 0; else pit = 0;
         }
@@ -217,7 +234,18 @@ void mine_down(void) {
         MEM_W8(MINE + 13, 0);
         MEM_W16(MINE, 1);
     }
-    MEM_W32(AREA_WANTED, (mine_kind() == LAKE ? 234u : 245u) + 1u + (uint32_t)(floor - 1) % 9u);
+    if (g_cfg.minewide) {                           /* the ladder up is where he went down, if that is in the next floor; its square is the game's to know */
+        int w, h;
+        size_of(floor, &w, &h);
+        if (h16(MINE + 8) > w - 2) MEM_W16(MINE + 8, (uint16_t)(w - 2));
+        if (h16(MINE + 10) > h - 2) MEM_W16(MINE + 10, (uint16_t)(h - 2));
+        for (uint32_t i = 0; i < 100; i++) { MEM_W8(MINE + 22 + i, 0); MEM_W8(MINE + 122 + i, 0); }
+        if (h16(MINE + 8) < 10 && h16(MINE + 10) < 10) MEM_W8(SQUARES(0, h16(MINE + 8), h16(MINE + 10)), 2);
+    }
+    int cols_then, rows_then, turn = (floor - 1) % 9;
+    size_of(floor, &cols_then, &rows_then);
+    if (turn == 8 && cols_then * rows_then > 100) turn = floor / 9 % 8;      /* (the lake's tenth is not cut as the others) */
+    MEM_W32(AREA_WANTED, (mine_kind() == LAKE ? 234u : 245u) + 1u + (uint32_t)turn);
 }
 
 /* ------------------------------------------------------------------ the rocks' picture */
@@ -281,6 +309,9 @@ void mine_built(void) {
     if (!mine_on()) return;
     load_stone();
     if (!h16(MINE)) MEM_W16(S_FLOOR, 0);
+    int w, h;
+    size_of(h16(S_FLOOR), &w, &h);
+    mine_widen(w, h, h16(S_FLOOR) + 1);
     if (h16(S_BUILT) != h16(S_FLOOR) + 1) make_floor();
 }
 
@@ -300,14 +331,17 @@ static uint32_t draw_call(CPU *c, uint32_t f, uint32_t a0, uint32_t a1, uint32_t
     return v;
 }
 #define BREAKS 12                   /* frames: 3 each of its four pictures (801213D8) */
-static uint8_t breaking[100];       /* so many more frames */
+static uint8_t breaking[400];       /* so many more frames */
 void mine_draw(CPU *c) {
     if (!mine_on() || !stone_there || h16(S_BUILT) != h16(S_FLOOR) + 1) return;
-    for (int y = 0; y < 10; y++) for (int x = 0; x < 10; x++) {
+    int w = cols(), h = rows(), px, py;
+    under_feet(&px, &py);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        if (x < px - 9 || x > px + 9 || y < py - 9 || y > py + 9) continue;
         uint32_t at = cell(x, y), v = MEM_R8(at) & 15, picture = 0;
         if (!v) continue;
         if (v == BREAKING) {
-            uint8_t *b = &breaking[x * 10 + y];
+            uint8_t *b = &breaking[x * 20 + y];
             if (!*b) { MEM_W8(at, MEM_R8(at) & 0xF0u); continue; }
             picture = (uint32_t)(BREAKS - *b) / 3;
             --*b;
@@ -370,6 +404,69 @@ int mine_dig_at(CPU *c) {
 uint32_t mine_ladder_here(uint32_t roll_says) {
     if (!mine_on()) return roll_says;
     return (MEM_R8(cell(dug_x, dug_y)) & LADDER) != 0;
+}
+
+/* ------------------------------------------------------------------ the game's own on a wider floor */
+/* entry of 801136D0 (a0 a point; *a1, *a2 its square; 0 good, 1 no ground to dig, 2 before the first, 3 past the last) */
+int mine_which_square(CPU *c) {
+    if (!mine_on() || !is_wide()) return 0;
+    int x = (int32_t)MEM_R32(c->r[4]) + 2000, z = 2000 - (int32_t)MEM_R32(c->r[4] + 8);
+    x = x < 0 ? -1 : x / 400;
+    z = z < 0 ? -1 : z / 400;
+    MEM_W16(c->r[5], (uint16_t)x);
+    MEM_W16(c->r[6], (uint16_t)z);
+    c->r[2] = x < 0 || z < 0 ? 2 : x >= cols() || z >= rows() ? 3 : !digs(x, z);
+    return 1;
+}
+/* entry of 80112EC4 (a0 1 down, 0 up; a1 the floor it is on or the one above; a2, a3 the square he is on): is the ladder
+ * there? then a square of the game's says so; 1 = it is not */
+int mine_ladder_asked(CPU *c) {
+    if (!mine_on() || !is_wide()) return 0;
+    int x = (int16_t)c->r[6], y = (int16_t)c->r[7];
+    c->r[2] = 0;
+    if (c->r[4] ? MEM_R8(dug_at(x, y)) != 2 : x != h16(MINE + 4) || y != h16(MINE + 6)) return 1;
+    if (c->r[4]) { MEM_W16(MINE + 8, (uint16_t)x); MEM_W16(MINE + 10, (uint16_t)y); }
+    c->r[6] = c->r[7] = 0;
+    MEM_W8(SQUARES(c->r[5], 0, 0), 2);
+    return 0;
+}
+static void repaint(int x, int y, int as) { draw_call(&g_cpu, 0x80113208u, (uint32_t)x, (uint32_t)y, (uint32_t)as, 0, 0, 0); }
+/* entry of 80113124: what was dug is drawn again */
+int mine_repaint(void) {
+    if (!mine_on() || !is_wide()) return 0;
+    for (int x = 0; x < cols(); x++) for (int y = 0; y < rows(); y++) { int v = MEM_R8(dug_at(x, y)); if (v) repaint(x, y, v); }
+    return 1;
+}
+/* entry of 80113310, after mine_no_dig: the hoe; v0 1 = something was found */
+int mine_wide_dig(CPU *c) {
+    if (!mine_on() || !is_wide()) return 0;
+    int x, y;
+    c->r[2] = 0;
+    if (!front(&x, &y, 400) || !digs(x, y) || MEM_R8(dug_at(x, y)) || (x == h16(MINE + 4) && y == h16(MINE + 6))) return 1;
+    dug_x = x;
+    dug_y = y;
+    if (MEM_R8(cell(x, y)) & LADDER && !MEM_R8(MINE + 12 + (uint32_t)h16(MINE))) {
+        MEM_W8(dug_at(x, y), 2);
+        MEM_W8(MINE + 12 + (uint32_t)h16(MINE), 1);
+        MEM_W16(MINE + 8, (uint16_t)x);
+        MEM_W16(MINE + 10, (uint16_t)y);
+        repaint(x, y, 2);
+        return 1;
+    }
+    MEM_W8(dug_at(x, y), 1);
+    repaint(x, y, 1);
+    uint32_t regs[32];
+    memcpy(regs, c->r, sizeof regs);
+    mine_dig_item(c);
+    uint32_t id = c->r[2] & 0xFFFFu;
+    memcpy(c->r, regs, sizeof regs);
+    if (!id) return 1;
+    MEM_W16(GIVEN, (uint16_t)id);
+    MEM_W16(GIVEN + 2, 0);
+    MEM_W16(GIVEN + 4, 1);
+    between_call(&g_cpu, GIVE_ITEM, GIVEN, 0);
+    c->r[2] = 1;
+    return 1;
 }
 
 static int flag(uint32_t n) { return (int)between_call(&g_cpu, FLAG_GET, n, 0) == 1; }
@@ -465,7 +562,7 @@ int mine_hammer(CPU *c) {
     int x, y;
     if (!front(&x, &y, 400) || (MEM_R8(cell(x, y)) & 15) != ROCK) return 1;
     MEM_W8(cell(x, y), (MEM_R8(cell(x, y)) & 0xF0u) | BREAKING);
-    breaking[x * 10 + y] = BREAKS;
+    breaking[x * 20 + y] = BREAKS;
     uint32_t id = rock_item();
     if (!id) return 1;
     MEM_W16(GIVEN, (uint16_t)id);
@@ -838,8 +935,8 @@ static void ladder_here(int floor) {                /* under his feet, and it le
     if (y < 1) y = 1;
     if (y > 8) y = 8;
     MEM_W16(S_FLOOR, (uint16_t)(floor - 1));
-    for (uint32_t i = 0; i < 100; i++) if (MEM_R8(MINE + 22 + (uint32_t)h16(MINE) * 100 + i) == 2) MEM_W8(MINE + 22 + (uint32_t)h16(MINE) * 100 + i, 1);
-    MEM_W8(SQUARES(h16(MINE), x, y), 2);
+    for (int i = 0, h = rows(); i < cols() * h; i++) if (MEM_R8(dug_at(i / h, i % h)) == 2) MEM_W8(dug_at(i / h, i % h), 1);
+    MEM_W8(dug_at(x, y), 2);
     MEM_W16(MINE + 8, (uint16_t)x);
     MEM_W16(MINE + 10, (uint16_t)y);
 }
@@ -1054,6 +1151,8 @@ static void do_debug(void) {
     case DEBUG_NO_ANIMALS: say(products_gone() ? "Debug: gone, but for those here: go elsewhere for them." : "Debug: no animals left."); break;
     case DEBUG_BASKET: say(basket_carried() ? "Debug: you have it already." : h16(ITEM_HAND) ? "Debug: put away what is in your hands first." : (MEM_W16(GIVEN, 100), MEM_W16(GIVEN + 2, 0), MEM_W16(GIVEN + 4, 1), between_call(&g_cpu, GIVE_ITEM, GIVEN, 0), "Debug: a basket.")); break;
     case DEBUG_REST: MEM_W16(STAMINA, MEM_R16(STAMINA_MOST)); MEM_W16(TIRED, 0); break;
+    case DEBUG_WIDE: go_down(floor - floor % 5 + 5); break;
+    case DEBUG_TEN: MEM_W16(DATE + 8, 10); MEM_W16(DATE + 10, 0); say("Debug: 10 in the morning."); break;
     case DEBUG_PIT: if (!mine_on()) { say("Debug: only in a mine."); break; } { int x, y; under_feet(&x, &y); MEM_W8(cell(x, y), PIT); } break;
     case DEBUG_FINDS: give_bag((int)NEW_ITEM + ITEM_PIRATE_TREASURE, 2); give_bag((int)NEW_ITEM + ITEM_FISH_FOSSIL, 2); for (int k = 0; k < 3; k++) give_bag((int)NEW_ITEM + ITEM_ADZUKI + k, 2); break;
     case DEBUG_ORES: for (int k = 0; k < 6; k++) { static const uint8_t ORES[6] = { 124, 123, 122, 96, 97, 98 }; put_in(CABINET, 64, ORES[k], 9); } MEM_W32(MONEY, MEM_R32(MONEY) + 100000); say("Debug: 9 of each ore in the cabinet, 100000G."); break;
@@ -1113,7 +1212,7 @@ static void surprises(void) {
     static int open_left;
     int x, y, floor = h16(S_FLOOR);
     if (!g_cfg.minefinds || !mine_on() || !stone_there || h16(S_BUILT) != floor + 1) return;
-    if (open_left && !--open_left) for (uint32_t i = 0; i < 100; i++) if ((MEM_R8(CELLS + i) & 15) == OPENED) MEM_W8(CELLS + i, 0);
+    if (open_left && !--open_left) for (int i = 0; i < cols() * rows(); i++) { uint32_t at = cell(i / rows(), i % rows()); if ((MEM_R8(at) & 15) == OPENED) MEM_W8(at, 0); }
     if ((MEM_R32(PLAYER_STATE) & NOT_NOW) || MEM_R32(AREA_STEP)) return;
     if (find_square((int32_t)MEM_R32(PLAYER_POS), (int32_t)MEM_R32(PLAYER_POS + 8), &x, &y) && MEM_R8(cell(x, y)) & PIT) {
         static const uint8_t COSTS[5] = { 20, 30, 40, 60, 70 };
@@ -1178,14 +1277,14 @@ void mine_tick(void) {
     if (cheat & DEBUG_LADDERS && g_cfg.debugmode && mine_on() && h16(S_BUILT) == h16(S_FLOOR) + 1) {      /* where they are */
         static int shown;
         int key = h16(S_FLOOR) + 1 + mine_kind() * 1000;
-        if (shown != key || !(cheat & DEBUG_SHOWN)) for (int i = 0; i < 100; i++) if (MEM_R8(CELLS + (uint32_t)i) & LADDER)
+        if (shown != key || !(cheat & DEBUG_SHOWN)) for (int i = 0, h = rows(); i < cols() * h; i++) if (MEM_R8(cell(i / h, i % h)) & LADDER)
         {
-            MEM_W8(SQUARES(h16(MINE), i / 10, i % 10), 2);
-            draw_call(&g_cpu, 0x80113208u, (uint32_t)(i / 10), (uint32_t)(i % 10), 2, 0, 0, 0);
+            MEM_W8(dug_at(i / h, i % h), 2);
+            draw_call(&g_cpu, 0x80113208u, (uint32_t)(i / h), (uint32_t)(i % h), 2, 0, 0, 0);
         }
         int x, y;
         under_feet(&x, &y);                         /* the one he goes down by */
-        if (MEM_R8(SQUARES(h16(MINE), x, y)) == 2) { MEM_W16(MINE + 8, (uint16_t)x); MEM_W16(MINE + 10, (uint16_t)y); }
+        if (MEM_R8(dug_at(x, y)) == 2) { MEM_W16(MINE + 8, (uint16_t)x); MEM_W16(MINE + 10, (uint16_t)y); }
         shown = key;
         cheat |= DEBUG_SHOWN;
     } else cheat &= ~DEBUG_SHOWN;

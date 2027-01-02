@@ -13,16 +13,16 @@
  *
  * With the option, sprites work in spring too, their skills are kept at the highest (255), they
  * work spritespeed times as fast (1-6, 3 by default), and the Chef always asks: after the job he asks how
- * many of the sprites still free (left / right in his menu) and for how long, 1 week (200G a sprite)
- * 2 (300G) or 30 days (450G a sprite), takes the money and sends that many to the same job (the others
+ * many of the sprites still free (left / right in his menu) and for how long, 1, 3 or 7 days as the
+ * game (50G a day a sprite; the others ask it too), takes the money and sends that many to the same job (the others
  * first, the Chef himself last, so he stays home for the rest while any are left). The questions
  * are the game's own texts with new words: a text is written over where it is loaded (80022A94).
  * The rest of the hiring stays the game's own.
  *
  * Talking to a sprite under contract on the farm, in the greenhouse, or in the barn or the coop (a
  * day or more left: the last day it works too) shows how many are at each job and a menu: what to
- * do (a job, renew 1 or 2 weeks or 30 days, dismiss) and how many of them. A job sends that many to it
- * (the one talked to first; the days stay); a renewal gives that many 7, 14 or 30 more days (the
+ * do (a job, renew 1, 3 or 7 days, dismiss) and how many of them. A job sends that many to it
+ * (the one talked to first; the days stay); a renewal gives that many 1, 3 or 7 more days (the
  * hire's price a sprite), so it need not run out and be made again at their house; a dismissal
  * frees that many (again for the Chef's hire). The talk picks its text in 8010DC94 / 8010DC98 (bank in a0, number in a1); the text
  * system (80022B98) stores a menu's answer at gp+836 (80022CD8) and closes the window. */
@@ -66,9 +66,8 @@ static int work_speed(void) { int v = g_cfg.spritespeed; return v < 1 ? 1 : v > 
 #define FONT_X 896                  /* the font: 4-bit, 8x12 cells, 16 a row, at VRAM 896,0 */
 #define ARROW_LEFT 0x9E             /* empty cells of the font: our arrows are drawn there */
 #define ARROW_RIGHT 0x9F
-#define WEEK_PRICE 200
-#define TWO_WEEKS_PRICE 300
-#define MONTH_PRICE 450
+#define DAY_PRICE 50
+static const uint8_t FOR_DAYS[3] = { 1, 3, 7 };
 
 enum { NONE, COUNT, DAYS, HIRE, NO_MONEY };
 enum { T_NONE, T_COUNT, T_DAYS, T_DONE, T_NO_MONEY, T_JOBS };
@@ -860,6 +859,7 @@ uint32_t sprite_spring(uint32_t too_few) {
 void sprite_menu(CPU *c) {
     uint32_t rec = c->r[4];
     int16_t state = (int16_t)MEM_R16(rec + 40);
+    if (!g_view2_run && g_cfg.spritehire && !is_chef(rec) && state == 2) { how_many = 1; want_text = T_DAYS; }
     if (g_view2_run || !is_chef(rec)) return;
     if (state == 0) phase = NONE;
     if (state != 2) return;
@@ -878,8 +878,16 @@ void sprite_menu(CPU *c) {
 /* the days question's answer (v1, copied from v0 by the hook's instruction: 0 none yet, 1.. the
  * line), s0 the sprite */
 uint32_t sprite_days_answer(CPU *c, uint32_t answer) {
-    if (g_view2_run || !is_chef(c->r[16]) || answer == 0) return answer;
     uint32_t rec = c->r[16];
+    if (g_view2_run || !g_cfg.spritehire || answer == 0) return answer;
+    if (!is_chef(rec)) {                /* one by itself: the same price */
+        if (answer > 3) return answer;
+        how_many = 1;
+        cost = DAY_PRICE * FOR_DAYS[answer - 1];
+        if ((int32_t)MEM_R32(MONEY) < cost) { want_text = T_NO_MONEY; return 4; }
+        MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)cost);
+        return answer;
+    }
     if (phase == COUNT) {
         if (answer != 1) { phase = NONE; return 4; }
         phase = DAYS;
@@ -888,8 +896,8 @@ uint32_t sprite_days_answer(CPU *c, uint32_t answer) {
     }
     if (phase != DAYS) return answer;
     if (answer < 1 || answer > 3) { phase = NONE; return 4; }
-    hire_days = answer == 1 ? 8 : answer == 2 ? 15 : 31;
-    cost = how_many * (answer == 1 ? WEEK_PRICE : answer == 2 ? TWO_WEEKS_PRICE : MONTH_PRICE);
+    hire_days = FOR_DAYS[answer - 1] + 1;
+    cost = how_many * DAY_PRICE * FOR_DAYS[answer - 1];
     if ((int32_t)MEM_R32(MONEY) < cost) {
         phase = NO_MONEY;
         want_text = T_NO_MONEY;     /* in place of the "never mind" one */
@@ -1004,17 +1012,17 @@ static int job_of(uint32_t rec) {
 }
 
 /* the job menu: the first line says how many are at each job; the first answer picks what to do
- * (left / right: the three jobs, renew 1 or 2 weeks or 30 days, dismiss), the second how many of
+ * (left / right: the three jobs, renew 1, 3 or 7 days, dismiss), the second how many of
  * them (left / right: 1 .. all under contract, the one talked to first), the third leaves (with
  * the days left) */
-#define PICK_RENEW 4               /* 4 renew 1 week, 5 2 weeks, 6 30 days */
+#define PICK_RENEW 4               /* 4 renew 1 day, 5 3 days, 6 7 */
 #define PICK_DISMISS 7
 #define PICKS 7
 #define PICK_FIELD 26              /* the answers' glyphs (padded): rewritten in place by left / right */
 #define MANY_FIELD 22
 
 static int is_renewal(int pick) { return pick >= PICK_RENEW && pick < PICK_DISMISS; }
-static int pick_price(void) { return many * (job_pick == 6 ? MONTH_PRICE : job_pick == 5 ? TWO_WEEKS_PRICE : WEEK_PRICE); }
+static int pick_price(void) { return many * DAY_PRICE * FOR_DAYS[job_pick - PICK_RENEW]; }
 
 static uint32_t put_job_pick(uint32_t at) {
     uint32_t start = at;
@@ -1023,8 +1031,8 @@ static uint32_t put_job_pick(uint32_t at) {
     if (job_pick == PICK_DISMISS) {
         at = put_words(at, GAME_PT ? "< Dispensar >" : "< Dismiss >");
     } else if (job_pick >= PICK_RENEW) {
-        if (GAME_PT) at = put_words(at, job_pick == 6 ? "Renovar < 30 dias > " : job_pick == 5 ? "Renovar < 2 semanas > " : "Renovar < 1 semana > ");
-        else at = put_words(at, job_pick == 6 ? "Renew < 30 days > " : job_pick == 5 ? "Renew < 2 weeks > " : "Renew < 1 week > ");
+        if (GAME_PT) at = put_words(at, job_pick == 6 ? "Renovar < 7 dias > " : job_pick == 5 ? "Renovar < 3 dias > " : "Renovar < 1 dia > ");
+        else at = put_words(at, job_pick == 6 ? "Renew < 7 days > " : job_pick == 5 ? "Renew < 3 days > " : "Renew < 1 day > ");
         at = put_number(at, pick_price());
         at = put_words(at, "G");
     } else {
@@ -1088,12 +1096,12 @@ void sprite_text_loaded(void) {
         at = put_words(at, "Quantos de nós devem ir?\nUse esquerda e direita.| Mandar < # > de nós\n Ah, deixa para lá.");
         break;
     case T_DAYS:
-        at = put_words(at, "Por quanto tempo vamos\ntrabalhar, budum?| 1 semana, ");
-        at = put_number(at, how_many * WEEK_PRICE);
-        at = put_words(at, "G\n 2 semanas, ");
-        at = put_number(at, how_many * TWO_WEEKS_PRICE);
-        at = put_words(at, "G\n 30 dias, ");
-        at = put_number(at, how_many * MONTH_PRICE);
+        at = put_words(at, "Por quanto tempo vamos\ntrabalhar, budum?| 1 dia, ");
+        at = put_number(at, how_many * DAY_PRICE);
+        at = put_words(at, "G\n 3 dias, ");
+        at = put_number(at, how_many * DAY_PRICE * 3);
+        at = put_words(at, "G\n 1 semana, ");
+        at = put_number(at, how_many * DAY_PRICE * 7);
         at = put_words(at, "G\n Ah, deixa para lá.");
         break;
     case T_DONE:
@@ -1127,12 +1135,12 @@ void sprite_text_loaded(void) {
         at = put_words(at, "How many of us should go?\nPress left or right to pick.| Send < # > of us\n Oh, never mind.");
         break;
     case T_DAYS:
-        at = put_words(at, "How long should we work,\nbudum?| 1 week, ");
-        at = put_number(at, how_many * WEEK_PRICE);
-        at = put_words(at, "G\n 2 weeks, ");
-        at = put_number(at, how_many * TWO_WEEKS_PRICE);
-        at = put_words(at, "G\n 30 days, ");
-        at = put_number(at, how_many * MONTH_PRICE);
+        at = put_words(at, "How long should we work,\nbudum?| 1 day, ");
+        at = put_number(at, how_many * DAY_PRICE);
+        at = put_words(at, "G\n 3 days, ");
+        at = put_number(at, how_many * DAY_PRICE * 3);
+        at = put_words(at, "G\n 1 week, ");
+        at = put_number(at, how_many * DAY_PRICE * 7);
         at = put_words(at, "G\n Oh, never mind.");
         break;
     case T_DONE:
@@ -1314,9 +1322,9 @@ void sprite_menu_answered(CPU *c, uint32_t answer) {
         return;
     }
     if (job_pick >= PICK_RENEW) {
-        /* renew: that many under contract (the one talked to first) get 7, 14 or 30 more days for
+        /* renew: that many under contract (the one talked to first) get 1, 3 or 7 more days for
          * the price shown (talk again to see the days: no text can follow the answer) */
-        int days = job_pick == 6 ? 30 : job_pick == 5 ? 14 : 7, price = pick_price();
+        int days = FOR_DAYS[job_pick - PICK_RENEW], price = pick_price();
         if ((int32_t)MEM_R32(MONEY) < price) {
             LOGI("sprites: renewing %d needs %dG", n, price);
             return;
@@ -1376,9 +1384,9 @@ void sprite_text_tick(CPU *c) {
 }
 
 /* ------------------------------------------------------------------ the notebook in their house: who does what (3ds/ui.c shows it) */
-#define NOTEBOOK_X 400
+#define NOTEBOOK_X 350                   /* the table's end by the door */
 #define NOTEBOOK_Y (-330)
-#define NOTEBOOK_Z (-780)
+#define NOTEBOOK_Z (-990)
 #define FRIEND 50
 /* a book with a green cover, on their table */
 static const char *const BOOK[14] = {
@@ -1426,14 +1434,23 @@ void sprite_book_draw(CPU *c) {
     c->hi = hi;
     c->lo = lo;
 }
-/* entry of 800C7AC0, the button to do something (a0 the player): by the book and looking its way. 1: opened */
+/* entry of 800C907C, the button (a0 the player, a1 what is pressed), before anybody is spoken to: by the book and looking its way, and
+ * nobody stands between. 1: opened */
 int sprite_book_press(CPU *c) {
     uint32_t p = c->r[4];
     static const int8_t DX[4] = { 0, -1, 0, 1 }, DZ[4] = { -1, 0, 1, 0 };
-    if (g_view2_run || !g_cfg.spritehire || MEM_R16(AREA_KIND) != HOUSE_KIND || p != 0x80071A00u || MEM_R16(p + 0x8A) || (MEM_R32(p + 0x6C) & (0x20801870u | 0x4000014Au))) return 0;
-    int32_t dx = NOTEBOOK_X - (int32_t)MEM_R32(p + 256), dz = NOTEBOOK_Z - (int32_t)MEM_R32(p + 264);
+    if (!(c->r[5] & 0x40u) || g_view2_run || !g_cfg.spritehire || MEM_R16(AREA_KIND) != HOUSE_KIND || p != 0x80071A00u || MEM_R16(p + 0x8A) || (MEM_R32(p + 0x6C) & (0x20801870u | 0x4000014Au))) return 0;
+    int32_t px = (int32_t)MEM_R32(p + 256), pz = (int32_t)MEM_R32(p + 264), dx = NOTEBOOK_X - px, dz = NOTEBOOK_Z - pz;
     int d = MEM_R16(p + 56) & 3;
-    if (dx * dx + dz * dz > 950 * 950 || dx * DX[d] + dz * DZ[d] <= 0) return 0;
+    int32_t ahead = dx * DX[d] + dz * DZ[d], aside = dx * DZ[d] - dz * DX[d];
+    if (ahead <= 0 || ahead > 900 || aside > 420 || aside < -420) return 0;
+    for (int i = 0; i < SPRITE_COUNT; i++) {
+        uint32_t rec = sprite(i);
+        if (MEM_R16(rec + 48) != HOUSE_KIND) continue;
+        int32_t sx = (int32_t)MEM_R32(rec + 56) - px, sz = (int32_t)MEM_R32(rec + 64) - pz, on = sx * DX[d] + sz * DZ[d], off = sx * DZ[d] - sz * DX[d];
+        if (off < 0) off = -off;
+        if (on > 0 && on < 380 && off < 150 && (on < ahead || off < (aside < 0 ? -aside : aside))) return 0;       /* straight ahead: it is spoken to */
+    }
     game_call(c, SOUND, 3, 0);
 #ifdef __3DS__
     ui_sprites_open();
@@ -1443,6 +1460,8 @@ int sprite_book_press(CPU *c) {
 }
 static volatile int wanted;              /* 1 the jobs of BOARD, for so many days (0: only of who works already) */
 static struct { uint8_t job[SPRITE_COUNT], mark[SPRITE_COUNT]; int days; } board;
+static int hired;                        /* what was asked last was done */
+int sprite_board_done(void) { int v = hired; hired = 0; return v; }
 SpriteLine sprite_line(int i) {
     uint32_t rec = sprite(i);
     SpriteLine l = { 0 };
@@ -1454,7 +1473,7 @@ SpriteLine sprite_line(int i) {
     l.job = !under_contract(rec) ? 0 : clearing(rec) ? 4 : job_of(rec) + 1;
     return l;
 }
-int sprite_days_price(int days) { return days == 7 ? WEEK_PRICE : days == 14 ? TWO_WEEKS_PRICE : MONTH_PRICE; }
+int sprite_days_price(int days) { return days * DAY_PRICE; }
 /* asked from the bottom screen: a job for one that works already, or the ones marked hired (or kept on) for so many days */
 void sprite_board_job(int i, int job) { if (i >= 0 && i < SPRITE_COUNT && !wanted) { memset(&board, 0, sizeof board); board.job[i] = (uint8_t)job; board.mark[i] = 1; wanted = 1; } }
 void sprite_board_hire(const uint8_t *job, int days) { if (wanted) return; for (int i = 0; i < SPRITE_COUNT; i++) { board.job[i] = job[i]; board.mark[i] = job[i] != 0; } board.days = days; wanted = 2; }
@@ -1468,8 +1487,9 @@ static void board_tick(CPU *c) {
     }
     for (int i = 0; i < SPRITE_COUNT; i++) n += board.mark[i] && ((int16_t)MEM_R16(sprite(i) + 22) >= FRIEND || under_contract(sprite(i)));
     int price = n * sprite_days_price(board.days);
+    hired = 0;
     if (!n) mine_says("Choose who works, and at what.");
-    else if ((int32_t)MEM_R32(MONEY) < price) { char t[48]; snprintf(t, sizeof t, "That is %dG.", price); mine_says(t); }
+    else if ((int32_t)MEM_R32(MONEY) < price) { char t[64]; snprintf(t, sizeof t, "That is %dG: you have %dG.", price, (int)MEM_R32(MONEY)); mine_says(t); }
     else {
         MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)price);
         for (int i = 0; i < SPRITE_COUNT; i++) {
@@ -1482,6 +1502,7 @@ static void board_tick(CPU *c) {
             MEM_W16(rec + 184, (uint16_t)((MEM_R16(rec + 184) & ~0x47u) | 0x48u | 1u << ((board.job[i] == 4 ? 1 : board.job[i]) - 1)));
         }
         game_call(c, SOUND, 19, 0);
+        hired = 1;
         mine_says("They help from 6AM tomorrow.");
     }
     wanted = 0;

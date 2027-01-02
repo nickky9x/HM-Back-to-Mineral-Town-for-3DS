@@ -91,6 +91,7 @@ static Patch rules[] = {
     P(horsefree, horsefree, 1, 0, 0),
     P(sprinkler, sprinkler, 1, 0, 0),
     P(minefinds, minefinds, 1, 0, 0),
+    P(minewide, minewide, 1, 0, 0),
     P(soscrops, soscrops, 1, 0, 0),
     P(stoneshed, stoneshed, 1, 0, 0),
     P(pileamount, pileamount, 1, 0, 0),
@@ -2601,9 +2602,9 @@ static const struct { const char *name; int what; } debug_keys[DEBUG_KEYS] = {
     { T(dbg_bell), DEBUG_BELL }, { T(dbg_ores), DEBUG_ORES }, { T(dbg_greg), DEBUG_GREG },
     { T(dbg_pit), DEBUG_PIT }, { T(dbg_finds), DEBUG_FINDS }, { T(dbg_weather), DEBUG_WEATHER },
     { T(dbg_day), DEBUG_DAY }, { T(dbg_sprites), DEBUG_SPRITES }, { T(dbg_skill), DEBUG_SKILL },
-    { T(dbg_tea), DEBUG_TEA }, { T(dbg_board), -4 }, { T(dbg_goods), DEBUG_GOODS },
+    { T(dbg_tea), DEBUG_TEA }, { T(dbg_board), -4 }, { T(dbg_wide), DEBUG_WIDE },
     { T(dbg_sure), DEBUG_SURE }, { T(dbg_lucky), DEBUG_LUCKY }, { T(dbg_rest), DEBUG_REST },
-    { T(dbg_free), DEBUG_FREE }, { T(dbg_back), -3 }, { T(dbg_close), -1 },
+    { T(dbg_ten), DEBUG_TEN }, { T(dbg_back), -3 }, { T(dbg_close), -1 },
 };
 #define DEBUG_X(i) (4 + (i) % 3 * 105)
 #define DEBUG_Y(i) (H_HEAD + 1 + (i) / 3 * 23)
@@ -2640,11 +2641,15 @@ static void debug_touch(bool held, int x, int y) {
 
 /* ------------------------------------------------------------------ the Harvest Sprites' notebook (runtime/sprites.c), over the pages */
 static u8 crew_job[7];                              /* the jobs chosen for who does not work yet, or to keep one on */
+static const int crew_for[3] = { 1, 3, 7 };
+static int crew_days = 2;                           /* which of them is chosen */
 static const char *const crew_name[7] = { "Chef", "Nappy", "Timid", "Hoggy", "Staid", "Bold", "Aqua" };
 static const u16 crew_colour[7] = { RGB(206, 40, 24), RGB(236, 140, 20), RGB(230, 200, 30), RGB(60, 150, 50), RGB(60, 170, 200), RGB(40, 60, 190), RGB(130, 60, 180) };
 static const char *const crew_does[5] = { T(crew_none), T(crew_harvest), T(crew_water), T(crew_animals), T(crew_clear) };
 #define CREW_Y(i) (H_HEAD + 17 + (i) * 21)
 #define CREW_KEYS (H_HEAD + 166)
+#define CREW_KEY_X(k) ((k) < 3 ? 2 + (k) * 56 : (k) == 3 ? 170 : 252)       /* three for the days, Hire, Close */
+#define CREW_KEY_W(k) ((k) < 3 ? 55 : (k) == 3 ? 81 : 66)
 void ui_sprites_open(void) { memset(crew_job, 0, sizeof crew_job); sprites_open = true; note[0] = 0; changed++; }
 static void leaf(int x, int y, u16 c) { draw_rect(x + 2, y, 3, 1, c); draw_rect(x + 1, y + 1, 5, 1, c); draw_rect(x, y + 2, 6, 2, c); draw_rect(x, y + 4, 4, 1, c); draw_rect(x, y + 5, 1, 2, c); }
 static void star(int x, int y, u16 c) { draw_rect(x + 3, y, 1, 7, c); draw_rect(x + 2, y + 1, 3, 4, c); draw_rect(x, y + 2, 7, 2, c); draw_rect(x + 1, y + 5, 2, 1, c); draw_rect(x + 4, y + 5, 2, 1, c); }
@@ -2673,28 +2678,44 @@ static void page_sprites(void) {
         }
         draw_well(217, y + 1, 60, 17, crew_job[i] ? RGB(250, 240, 205) : RGB(226, 200, 158));
         art_text(247, y + 3, 1, CENTER, crew_job[i] ? CURSOR : l.job ? GREEN : l.ready ? SOFT : RED, 56, l.ready || l.job ? crew_does[job] : T(crew_not_yet));
-        if (l.job) { draw_well(281, y + 1, 31, 17, crew_job[i] ? RGB(250, 240, 205) : RGB(226, 200, 158)); snprintf(t, sizeof t, "%d", l.days); art_text(296, y + 3, 1, CENTER, INK, 28, t); }
+        if (l.job || crew_job[i]) {                 /* the days it has left, or those to pay for */
+            draw_well(281, y + 1, 31, 17, crew_job[i] ? RGB(250, 240, 205) : RGB(226, 200, 158));
+            snprintf(t, sizeof t, l.job && crew_job[i] ? "+%d" : "%d", crew_job[i] ? crew_for[crew_days] : l.days);
+            art_text(296, y + 3, 1, CENTER, crew_job[i] ? CURSOR : INK, 28, t);
+        }
     }
-    for (int k = 0; k < 4; k++) {
-        static const int days[3] = { 7, 14, 30 };
-        draw_window(2 + k * 80, CREW_KEYS, 76, 30);
-        if (k == 3) { art_text(40 + k * 80, CREW_KEYS + 9, 1, CENTER, INK, 70, T(dbg_close)); continue; }
-        snprintf(t, sizeof t, T(crew_for), days[k]);
-        art_text(40 + k * 80, CREW_KEYS + 4, 1, CENTER, n ? INK : SHUT, 70, t);
-        snprintf(t, sizeof t, "%dG", (n ? n : 1) * sprite_days_price(days[k]));
-        art_text(40 + k * 80, CREW_KEYS + 15, 1, CENTER, n ? GREEN : SHUT, 70, t);
+    for (int k = 0; k < 5; k++) {
+        int x = CREW_KEY_X(k), w = CREW_KEY_W(k), mid = x + w / 2;
+        draw_window(x, CREW_KEYS, w, 30);
+        if (k == 4) { art_text(mid, CREW_KEYS + 9, 1, CENTER, INK, w - 6, T(dbg_close)); continue; }
+        if (k == 3) {
+            art_text(mid, CREW_KEYS + 4, 1, CENTER, n ? INK : SHUT, w - 6, T(crew_hire));
+            snprintf(t, sizeof t, "%dG", n * sprite_days_price(crew_for[crew_days]));
+            art_text(mid, CREW_KEYS + 15, 1, CENTER, n ? GREEN : SHUT, w - 6, t);
+            continue;
+        }
+        if (k == crew_days) draw_box(x + 4, CREW_KEYS + 4, w - 8, 22, 4, CURSOR);
+        snprintf(t, sizeof t, k ? T(crew_for_days) : T(crew_for_day), crew_for[k]);
+        art_text(mid, CREW_KEYS + 9, 1, CENTER, k == crew_days ? PALE : INK, w - 6, t);
     }
     if (note[0]) { draw_window(8, CREW_KEYS, 304, 30); art_text(160, CREW_KEYS + 9, 1, CENTER, INK, 296, note); }
 }
 static void sprites_touch(bool held, int x, int y) {
     static bool was;
+    static SpriteLine shown[7];
+    if (sprite_board_done()) { memset(crew_job, 0, sizeof crew_job); changed++; }       /* (the game did it a moment later) */
+    for (int i = 0; i < 7; i++) {
+        SpriteLine l = sprite_line(i);
+        if (l.job != shown[i].job || l.days != shown[i].days || l.ready != shown[i].ready) { shown[i] = l; changed++; }
+    }
     if (held && !was) {
         changed++;
         if (y < H_HEAD) sprites_open = false;
         else if (y >= CREW_KEYS) {
-            int k = x / 80;
-            if (k > 2) sprites_open = false;
-            else { static const int days[3] = { 7, 14, 30 }; sprite_board_hire(crew_job, days[k]); memset(crew_job, 0, sizeof crew_job); }
+            int k = x >= CREW_KEY_X(4) ? 4 : x >= CREW_KEY_X(3) ? 3 : x < 58 ? 0 : x < 114 ? 1 : 2;
+            if (k == 4) sprites_open = false;
+            else if (k == 3) sprite_board_hire(crew_job, crew_for[crew_days]);     /* (what was chosen stays until it is done) */
+            else crew_days = k;
         } else for (int i = 0; i < 7; i++) {
             if (y < CREW_Y(i) || y >= CREW_Y(i) + 21) continue;
             SpriteLine l = sprite_line(i);

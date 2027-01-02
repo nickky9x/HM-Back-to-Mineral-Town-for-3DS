@@ -541,6 +541,23 @@ static const Good *good_of(int id) {
     return NULL;
 }
 int item_has_art(int id) { return good_of(id) != NULL; }
+/* broken, a thing like no other of the game is the shards of its plain one (NO_LIKE), from dark to light in its own colours; the
+ * treasure in those of its chest */
+#define NO_LIKE 97
+static int light_of(uint16_t c) { return (c & 31) * 3 + (c >> 5 & 31) * 6 + (c >> 10 & 31); }
+static void shades(const Good *g, const uint8_t *pack, uint8_t *near) {
+    uint8_t own[16];
+    int n = 0, lo = 999, hi = 0;
+    for (int k = 1; k < 16; k++) {
+        int r = g->pal[k] & 31, gr = g->pal[k] >> 5 & 31, bl = g->pal[k] >> 10 & 31, j = n;
+        if (!(g->pal[k] & 0x7FFF) || (g->id == NEW_ITEM + ITEM_PIRATE_TREASURE && (r * 2 < gr * 3 || r * 2 < bl * 3))) continue;
+        for (; j > 0 && light_of(g->pal[own[j - 1]]) > light_of(g->pal[k]); j--) own[j] = own[j - 1];
+        own[j] = (uint8_t)k;
+        n++;
+    }
+    for (int i = 1; i < 16; i++) { uint16_t c = half(pack + 16 + i * 2); if (!c) continue; if (light_of(c) < lo) lo = light_of(c); if (light_of(c) > hi) hi = light_of(c); }
+    for (int i = 1; i < 16 && n; i++) { uint16_t c = half(pack + 16 + i * 2); if (c) near[i] = own[hi > lo ? (light_of(c) - lo) * (n - 1) / (hi - lo) : 0]; }
+}
 static void put_good(const Good *g, uint8_t *b) {
     uint8_t *pack = b + 256;
     Art a;
@@ -555,8 +572,8 @@ static void put_good(const Good *g, uint8_t *b) {
         pack = base && cdrom_read_sector_raw(base + (PICTURES_AT >> 11) + 58, stone) ? stone + 24 + 256 : NULL;
     }
     if (pack && pack[0] == 0x0D && open_pack(pack)) {
-        uint32_t p = 4 + 12 + (((word(pack + 4) & 0xFFFFFF) + 3) & ~3u);
-        int broken = half(pack + p + 6) ? 0 : 1;
+        uint32_t p = 4 + 12 + (((word(pack + 4) & 0xFFFFFF) + 3) & ~3u), p2 = p + 12 + (((word(pack + p) & 0xFFFFFF) + 3) & ~3u);
+        int broken = half(pack + p + 6) ? 0 : 1, w = half(pack + (broken ? p2 : p) + 8) * 4, h = half(pack + (broken ? p2 : p) + 10), most = 256;
         for (int i = 1; i < 16; i++) {
             uint16_t c = half(pack + 16 + i * 2);
             int best = 1 << 30;
@@ -568,7 +585,17 @@ static void put_good(const Good *g, uint8_t *b) {
                 if (d < best) { best = d; near[i] = (uint8_t)k; }
             }
         }
-        for (int i = 0; i < 512; i++) a.broken[i] = (uint8_t)(near[dots[broken][i] & 15] | near[dots[broken][i] >> 4] << 4);
+        if (g->id >= NEW_ITEM && item_icon(g->id) == NO_LIKE) shades(g, pack, near);
+        if (mayo(g->id) >= 0) most = 168;                       /* (the jam's jar is bigger than ours; the eggs' sizes) */
+        else if (g->id == 290) most = 190;
+        else if (g->id == 291) most = 224;
+        /* it has its own size, on the ground in the middle of ours */
+        int wide = w * most / 256, high = h * most / 256, left = 16 - wide / 2, top = 28 - high < 0 ? 0 : 28 - high;
+        memset(a.broken, 0, 512);
+        for (int y = 0; y < high && top + y < 32; y++) for (int x = 0; x < wide; x++) {
+            int from = (y * 256 + 128) / most * w + (x * 256 + 128) / most, v = near[dots[broken][from / 2] >> (from & 1) * 4 & 15], to = (top + y) * 32 + left + x;
+            if (left + x >= 0 && left + x < 32) a.broken[to / 2] |= (uint8_t)(v << (to & 1) * 4);
+        }
     }
     put_art(&a, b);
 }

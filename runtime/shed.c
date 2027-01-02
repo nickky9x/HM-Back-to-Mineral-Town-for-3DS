@@ -66,15 +66,20 @@ int shed_hammer(CPU *c) {
     int id = at ? (int16_t)MEM_R16(at) : 0;
     int gives = id == 58 ? 1 : id == 59 || id == 60 || (id >= 364 && id <= 369) ? 6 : 0;
     if (!gives && id != BROKEN) return 0;
-    if (id == BROKEN) MEM_W16(at, 58);              /* (as a stone: it crumbles; the game's broken fence showed its wood) */
+    if (id == BROKEN) {                 /* cleared with the blow alone (a stone's shards are too many for it, and a broken fence's are wood) */
+        int ground = MEM_R16(at + 2), wet = ground == 361 || ground == 363;
+        for (uint32_t k = 4; k < 8; k++) MEM_W8(at + k, 0);
+        if (ground >= 359 && ground <= 363) { MEM_W16(at, wet ? 361 : 360); MEM_W16(at + 2, wet ? 361 : 360); } else MEM_W16(at, 0);
+        c->r[2] = 1;
+        return 1;
+    }
     inside = 1;
     c->r[4] = a[0]; c->r[5] = a[1]; c->r[6] = a[2]; c->r[7] = a[3];
     call_addr(c, HAMMER);
     inside = 0;
     c->r[31] = ra;
     int now = (int16_t)MEM_R16(at);
-    if (id == BROKEN) { if (now == 58) MEM_W16(at, (uint16_t)BROKEN); }
-    else if (now != id && a[0] == 0) shed_add(gives);
+    if (now != id && a[0] == 0) shed_add(gives);
     return 1;
 }
 

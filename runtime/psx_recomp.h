@@ -547,8 +547,17 @@ uint32_t new_item_sprite_likes(uint32_t like, uint32_t sprite, int item);
 void new_items_renumber(void);
 /* the mines of 255 floors and what comes with them (mine.c) */
 enum { TELEPORT_SPRING_MINE = 15, TELEPORT_LAKE_MINE = 16, TELEPORT_PLACES = 17 };
+/* minewide.c: a wider floor; its place (801A8000: mark, w, h, the floor + 1; +16 the squares, +416 what was dug) */
+#define MINE_WIDE 0x801A8000u
+int mine_widen(int w, int h, int key);
+int mine_is_wide(int key);
+int mine_which_square(CPU *c);
+int mine_ladder_asked(CPU *c);
+int mine_repaint(void);
+int mine_wide_dig(CPU *c);
+int mine_dig_item(CPU *c);
 enum { DEBUG_FULL = 1, DEBUG_JEWELS, DEBUG_STONES, DEBUG_SPRING, DEBUG_LAKE, DEBUG_FLOOR_1, DEBUG_FLOOR_10, DEBUG_FLOOR_50, DEBUG_SPECIAL, DEBUG_SEASON, DEBUG_FORGET, DEBUG_REST, DEBUG_HOUSE, DEBUG_FOOD, DEBUG_BLESS, DEBUG_PRIZE, DEBUG_GOODS, DEBUG_BASKET, DEBUG_ANIMALS, DEBUG_READY, DEBUG_NO_ANIMALS,
-       DEBUG_GIANT, DEBUG_CART, DEBUG_RIPE, DEBUG_SHED, DEBUG_STORM, DEBUG_HORSE, DEBUG_BAG, DEBUG_BELL, DEBUG_ORES, DEBUG_GREG, DEBUG_PIT, DEBUG_FINDS, DEBUG_SPRITES, DEBUG_SKILL, DEBUG_TEA, DEBUG_WEATHER, DEBUG_FIELD, DEBUG_DAY,
+       DEBUG_GIANT, DEBUG_CART, DEBUG_RIPE, DEBUG_SHED, DEBUG_STORM, DEBUG_HORSE, DEBUG_BAG, DEBUG_BELL, DEBUG_ORES, DEBUG_GREG, DEBUG_PIT, DEBUG_FINDS, DEBUG_SPRITES, DEBUG_SKILL, DEBUG_TEA, DEBUG_WEATHER, DEBUG_FIELD, DEBUG_DAY, DEBUG_TEN, DEBUG_WIDE,
        DEBUG_LUCKY = 1 << 8, DEBUG_FREE = 1 << 9, DEBUG_LADDERS = 1 << 10, DEBUG_TELEPORT = 1 << 11, DEBUG_SURE = 1 << 12 };     /* from 1 << 8: on or off */
 /* what mine.c keeps on the card for the others: halfwords in its S (0x8001C400) */
 #define KEPT_GIANT 0x8001C422u           /* 1 + the day a giant crop was first there (giant.c) */
@@ -565,6 +574,7 @@ void sprite_debug(int what);
 #define KEPT_CREW 0x8001C42Cu            /* a bit a sprite: it clears the field (sprites.c) */
 typedef struct { int which, friendship, ready, skill[3], job, days; } SpriteLine;      /* job 0 none, 1 harvest, 2 water, 3 animals, 4 clear */
 SpriteLine sprite_line(int i);
+int sprite_board_done(void);
 int sprite_days_price(int days);
 void sprite_board_job(int i, int job);
 void sprite_board_hire(const uint8_t *job, int days);

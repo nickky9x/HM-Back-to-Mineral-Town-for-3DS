@@ -115,6 +115,7 @@ effect the next time the game starts, the others at once.
 | **Horse Goes Along** | Ride him in every open-air area, a bag on his back. Left out, he is in the stable the next morning | He stays on the farm. What is in the bag is kept |
 | **Sprinklers** | Saibara makes them, and they water every morning | He makes none, and those you have stand still |
 | **Mine Surprises** | Pitfalls, chests, junk and rare finds (with the FoMT Mine System) | As in 1.0 |
+| **Wide Mine Floors** | Every 3rd and 5th floor is bigger: up to 20 x 12 squares (with the FoMT Mine System) | As in 1.0 |
 | **SoS Crops** | Jeff has the new seeds, and crops may grow giant | No new seeds, no giants. What is planted still grows |
 | **Stone Shed** | Stone in the shed, stone fences, buildings of lumber and stone | Lumber alone, as on the disc. Your stone is kept |
 

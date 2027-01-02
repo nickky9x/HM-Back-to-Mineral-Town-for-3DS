@@ -283,6 +283,7 @@ static void fishing_float(int rod) {
     on = rod;
 }
 
+#define SOWS 83
 #define RINGS 80                         /* (+60: what the player does) the bell */
 void outfit_player_built(CPU *c) {
     int outfit = p2_drawing() ? 0 : (int16_t)MEM_R16(WORN);
@@ -302,11 +303,18 @@ void outfit_player_built(CPU *c) {
     if (curse) thin_parts(places, curse, filling);
     if (filling) curse = CURSE_NONE;        /* (no tool in the body's) */
     int bell = !p2_drawing() && MEM_R16(PLAYER + 60) == RINGS && bell_is_mystrile();
-    if (bell) curse = CURSE_NONE;
+    int bag = !p2_drawing() && MEM_R16(PLAYER + 60) == SOWS ? (int)MEM_R16(PLAYER + 0x84) - (int)(NEW_ITEM + ITEM_ADZUKI_SEEDS) : -1;
+    static int last_bag = -1;                   /* (the last of them is gone before he is done) */
+    if (bag > 2) bag = -1;
+    if (MEM_R16(PLAYER + 60) != SOWS) last_bag = -1;
+    else if (bag >= 0) last_bag = bag;
+    else if (!p2_drawing() && !MEM_R16(PLAYER + 0x84)) bag = last_bag;
+    if (bell || bag >= 0) curse = CURSE_NONE;
     uint32_t part = curse ? body_part() : 0;
     int palette = part ? MEM_R16(part + 2) : 0, picture = 0, w = 0, h = 0;
     if (rod) curse = 8 + rod;
     if (bell) curse = 16;
+    if (bag >= 0) curse = 17 + bag;
     int x = (int16_t)MEM_R16(places), y = (int16_t)MEM_R16(places + 2);
     if (x < 0 || x + PAL_LEN > 1024 || y < 0 || y >= 512) return;
     uint16_t spare[PAL_LEN];
@@ -341,13 +349,20 @@ void outfit_player_built(CPU *c) {
         if (tool) tool_colours(pal, keep);
         for (int i = 0; i < PAL_LEN; i++) {
             if (!keep[i]) { if (outfit) pal[i] = recolour(pal[i], MATRIX[outfit]); }
-            int shade = curse && !rod && !bell ? tool_colour(palette, i) : 0;
+            int shade = curse && !rod && !bell && bag < 0 ? tool_colour(palette, i) : 0;
             if (shade) pal[i] = (uint16_t)curse_shade(done[slot].game[i], curse, shade - 1);
         }
     }
     if (bell) for (int i = 157; i <= 190; i++) {      /* (the bell's own: gold from dark to light) */
         int l = done[slot].game[i] & 31;
         pal[i] = (uint16_t)(0x8000 | (1 + l * 25 / 31) | (1 + l * 28 / 31) << 5 | (5 + l * 26 / 31) << 10);
+    }
+    if (bag >= 0) for (int i = 224; i <= 254; i++) {     /* (a seed bag's: those of the bag he has in the rucksack) */
+        static const uint8_t FULL[3][3] = { { 22, 7, 10 }, { 30, 6, 5 }, { 28, 18, 6 } };
+        int r = done[slot].game[i] & 31, g = done[slot].game[i] >> 5 & 31, b = done[slot].game[i] >> 10 & 31, l = r > b ? r : b, grey = r < b ? (r < g ? r : g) : (b < g ? b : g);
+        int v[3];
+        for (int k = 0; k < 3; k++) { v[k] = FULL[bag][k] * l / 31 + grey / 2; if (v[k] > 31) v[k] = 31; }
+        pal[i] = (uint16_t)(0x8000 | v[0] | v[1] << 5 | v[2] << 10);
     }
     if (rod) for (int i = 0; i < 3; i++) pal[ROD_COLOUR[i]] = rods[i] | 0x8000;
     done[slot].curse = curse;

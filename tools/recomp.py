@@ -784,7 +784,8 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800D6B44: 'R[5] = item_picture_at(R[5]);'
                                      0x800F6C28: 'menu_picture_places(R[10], R[16]);'})
 # The mines of 255 floors (bigmine, runtime/mine.c)
 MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c); sprinkler_draw(c); sprite_book_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
-                                      0x80113310: 'if (mine_no_dig()) { R[2] = 0; return; }', 0x80113A20: 'if (mine_dig_item(c)) return;',
+                                      0x80113310: 'if (mine_no_dig()) { R[2] = 0; return; } if (mine_wide_dig(c)) return;', 0x801136D0: 'if (mine_which_square(c)) return;',
+                                      0x80112EC4: 'if (mine_ladder_asked(c)) return;', 0x80113124: 'if (mine_repaint()) return;', 0x80113A20: 'if (mine_dig_item(c)) return;',
                                       0x800C541C: 'if (mine_hammer(c)) return;', 0x800CBF70: 'mine_thrown(R[5]);'})
 MODULE_SITE_HOOKS['GF_FARM'].update({0x801138FC: 'mine_down();', 0x80113118: 'mine_built();', 0x80113650: 'R[2] = mine_item_known(R[2], MEM_R16(R[29] + 40u));',
                                      0x800C6604: 'R[19] = mine_hammer_gave(R[19]);', 0x800E417C: 'R[2] = forge_script(R[2], R[16]);'})
@@ -900,7 +901,8 @@ MODULE_SITE_HOOKS['GF_FARM'][0x80118588] = 'R[2] = shed_enough(R[2]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D7B8C] = 'giant_before();'
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800E4078: 'giant_script();', 0x800E43EC: 'giant_script();'})
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800C8E98] = 'if (bag_button(c)) return;'
-MODULE_ENTRY_HOOKS['GF_FARM'][0x800C7AC0] = 'if (horse_takes_basket(c) || sprite_book_press(c)) { R[2] = 1; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C7AC0] = 'if (horse_takes_basket(c)) { R[2] = 1; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800C907C] = 'if (sprite_book_press(c)) { R[2] = 1; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CBE2C] = 'if (horse_hit(c)) { R[2] = 1; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3BCC] = 'sprite_ships(c); if (horse_box_throw(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8010B0E8] = 'horse_look();'
