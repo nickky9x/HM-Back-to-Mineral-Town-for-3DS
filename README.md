@@ -80,7 +80,7 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 - **Stone:** the wood shed keeps lumber and stone, 999 of each. Stone fences do not rot (a hurricane or a blizzard may break a
   post), and Gotz's buildings take less lumber and some stone.
 - **Harvest Sprites:** the green notebook on their table shows on the bottom screen who can work, how good they are at each
-  job and what they do; hire them for 1, 3 or 7 days (50G a day each). They can clear the field too, get better the more they work (at 150 a little faster and three squares at a time, at 255 half as fast again and nine), and put
+  job and what they do; hire them for 1, 3 or 7 days (50G a day each). They can clear the field too, get better the more they work (at 150 a job takes half the time, at 255 a third), and put
   the animals' products through your makers before they ship them.
 - **Two bells:** any bell calls the animals to you (Y). Saibara makes a Mystrile bell (1 Mystrile, 5,000 G, 3 days): with it
   equipped, ZL sends them all out or in.

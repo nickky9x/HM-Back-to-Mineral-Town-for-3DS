@@ -423,7 +423,7 @@ void sprite_text_tick(CPU *c);
 void sprite_talk_text(CPU *c);
 void sprite_menu_answered(CPU *c, uint32_t answer);
 void sprite_night(CPU *c);
-void sprite_update(CPU *c);
+int sprite_update(CPU *c);
 void sprite_pick_from(CPU *c);
 int sprite_pick_bed(CPU *c);
 uint32_t sprite_walk_way(CPU *c, uint32_t way);

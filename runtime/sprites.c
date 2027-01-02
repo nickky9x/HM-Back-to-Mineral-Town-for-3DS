@@ -131,13 +131,21 @@ static uint32_t game_call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1) {
 }
 
 /* What this mod gives them: a fourth job, clearing the field (weeds, stones, branches): the game's harvest, whose beds are those
- * (KEPT_CREW, a bit a sprite); skills that grow by the days worked, two a day; at 150 the harvest and the watering take the
- * squares beside too, at 255 the eight around, and one with the animals sees to all of them each morning (talked to, brushed) and sends them out or in
+ * (KEPT_CREW, a bit a sprite); skills that grow by the days worked, two a day; at 150 the work in the field takes a
+ * square beside too, at 255 both (half and a third of the time), and one with the animals sees to all of them each morning (talked to, brushed) and sends them out or in
  * by the weather; at 255 they like working. */
 #define SKILLED 150
 #define MASTER 255
-/* a square of the 3 x 3 around the one worked: from SKILLED the two beside it, all of them at the most */
-static int reaches(int skill, int k) { return skill >= MASTER || (skill >= SKILLED && k / 3 == 1); }
+/* a square of the 3 x 3 around the one worked: from SKILLED one beside it, at the most both (so, with their pace, a field takes one
+ * half and a third of the time) */
+static int reaches(int skill, int k) { return (k == 5 && skill >= SKILLED) || (k == 3 && skill >= MASTER); }
+/* They rest a little after each square (or two, or three): with it a stop takes as long whatever the job and however good they are,
+ * and what they get done goes by the squares alone. Frames, measured: [the harvest and the clearing, the watering][skill] */
+static int resting[SPRITE_COUNT];
+static int pace(int skill);
+static int rest(int waters, int skill) { static const uint8_t F[2][3] = { { 22, 27, 19 }, { 0, 11, 7 } }; return F[waters][skill >= MASTER ? 2 : skill >= SKILLED]; }
+/* ... with the animals: 15 of them take one sprite 12 hours, 6 and 4 (from SKILLED it has them all talked to and brushed at once) */
+static int herds(int skill) { return skill >= MASTER ? 170 : 120; }
 static int pace(int skill) { return skill >= MASTER ? 150 : skill >= SKILLED ? 120 : 100; }
 #define WEATHER 0x8007AD00u
 #define RAIN 1
@@ -216,10 +224,18 @@ int sprite_harvests(CPU *c) {
         int id = MEM_R16(at);
         game_call(c, 0x800DA390u, at, 0);
         if (id == 58) shed_add(1); else if (id == 62) game_call(c, 0x800F3898u, 0, 0);
+        for (int k = 3; k < 6; k += 2) {
+            at = reaches(skill(rec, 0), k) ? field_at(0, col + k - 4, row) : 0;
+            if (!at || !to_clear(at)) continue;
+            id = MEM_R16(at);
+            game_call(c, 0x800DA390u, at, 0);
+            if (id == 58) shed_add(1); else if (id == 62) game_call(c, 0x800F3898u, 0, 0);
+        }
+        resting[index_of(rec)] = rest(0, skill(rec, 0));
         if (in_view(rec)) game_call(c, SOUND, 7, 0);
         return 1;
     }
-    if (skill(rec, 0) < SKILLED || !target(rec, &gh, &col, &row)) return 0;
+    if (!target(rec, &gh, &col, &row)) return 0;
     inside = 1;
     c->r[4] = rec;
     call_addr(c, 0x8011031Cu);
@@ -232,7 +248,9 @@ int sprite_harvests(CPU *c) {
         uint32_t item = game_call(c, 0x800D85F8u, at, 0) & 0xFFFFu;
         if (item) game_call(c, SHIP, item, 0);
     }
-    c->r[2] = got;
+    /* (straight to the bin: on the disc it carried each across the farm, and a field took it a week) */
+    if (got & 0xFFFFu) { game_call(c, SHIP, got & 0xFFFFu, 0); resting[index_of(rec)] = rest(0, skill(rec, 0)); }
+    c->r[2] = 0;
     c->r[31] = ra;
     return 1;
 }
@@ -242,6 +260,7 @@ void sprite_waters(CPU *c) {
     int gh, col, row;
     sprite_face_bed(c);
     if (!g_cfg.spritehire || g_view2_run || index_of(rec) < 0 || skill(rec, 1) < SKILLED || !target(rec, &gh, &col, &row)) return;
+    resting[index_of(rec)] = rest(1, skill(rec, 1));
     for (int k = 0; k < 9; k++) {
         if (!reaches(skill(rec, 1), k)) continue;
         uint32_t at = field_at(gh, col + k % 3 - 1, row + k / 3 - 1);
@@ -602,14 +621,15 @@ static void be_there(CPU *c, int kind) {
 
 /* a sprite's frame (entry of 8010CD80, a0 the sprite; its caller moves it next with 8010CAA8): one
  * at work (actions 8-11: harvest, water, animals, coming to the farm) runs more than one, by its skill */
-void sprite_update(CPU *c) {
+int sprite_update(CPU *c) {
     static int busy;
     uint32_t rec = c->r[4];
     uint16_t action = MEM_R16(rec + 38);
-    if (busy || !g_cfg.spritehire || g_view2_run || index_of(rec) < 0) return;
+    if (busy || !g_cfg.spritehire || g_view2_run || index_of(rec) < 0) return 0;
+    if ((action == 8 || action == 9) && resting[index_of(rec)] > 0) { resting[index_of(rec)]--; c->r[2] = 0; return 1; }
     loads_ready();
     if (action != 10 && MEM_R16(MANY(index_of(rec)))) unload(c, rec);
-    if (action < 8 || action > 11) return;
+    if (action < 8 || action > 11) return 0;
     if (action == 10 && MEM_R16(rec + 48) == FARM_KIND && (MEM_R16(rec + 184) & 0x100u) && !MEM_R16(rec + 40) && !MEM_R16(MANY(index_of(rec))) && (duties(index_of(rec)) & (COWS | SHEEP)) && barn_work(c, index_of(rec))) {
         MEM_W16(rec + 184, (uint16_t)((MEM_R16(rec + 184) & ~0x100u) | 0x200u));       /* (there is more to do in the barn) */
         MEM_W16(rec + 186, 0xFFFF);
@@ -622,7 +642,8 @@ void sprite_update(CPU *c) {
     uint32_t listed = MEM_R32(FRAME_LIST_COUNT);
     static int due[SPRITE_COUNT];
     int i = index_of(rec), job = MEM_R16(rec + 184) & 7u;
-    due[i] += pace(skill(rec, job & 1 ? 0 : job & 2 ? 1 : 2)) * (tea() ? 115 : 100) / 100;      /* (after their tea with all of them: 15 of a hundred faster, all Spring) */
+    int good = skill(rec, job & 1 ? 0 : job & 2 ? 1 : 2);
+    due[i] += (job & 4 ? herds(good) : pace(good)) * (tea() ? 115 : 100) / 100;      /* (after their tea with all of them: 15 of a hundred faster, all Spring) */
     int n = due[i] / 100;
     due[i] %= 100;
     for (int k = 1; k < n; k++) {
@@ -631,6 +652,7 @@ void sprite_update(CPU *c) {
     }
     MEM_W32(FRAME_LIST_COUNT, listed);
     busy = 0;
+    return 0;
 }
 
 /* the bed a sprite at work goes to next: 801105C8 (a0 the sprite) picks it with 80110658 (a0/a1 ->
