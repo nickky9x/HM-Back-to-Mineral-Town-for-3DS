@@ -166,6 +166,21 @@ static void under_feet(int *col, int *row) {        /* the player's square, or t
 
 /* how many: more where the GBA's rooms are bigger */
 static int rocks_of(int floor) { return !floor ? 20 : floor % 5 == 0 ? 55 : floor % 3 == 0 ? 40 : 30; }
+/* in a wider one, as thick as the GBA's: 300 on 28 x 28 squares, 100 on 13 x 14 (its plain floors: 30 on 13 x 6) */
+static int rocks_here(int floor) { int n = cols() * rows(); return !is_wide() ? rocks_of(floor) : floor % 5 == 0 ? n * 38 / 100 : n / 2; }
+/* One in so many of its rocks has a jewel there; with fewer rocks each is likelier, so that a floor is as likely to have it */
+static int as_likely(int of_256, int floor) {       /* of 10000 */
+    double none = 1 - of_256 / 256.0, all = 1;
+    int theirs = !floor ? 20 : floor % 5 == 0 ? 300 : floor % 3 == 0 ? 100 : 30, ours = rocks_here(floor), lo = 0, hi = 10000;
+    for (int i = 0; i < theirs; i++) all *= none;
+    while (lo < hi) {                               /* the least that leaves as few floors without */
+        int mid = (lo + hi) / 2;
+        double left = 1;
+        for (int i = 0; i < ours; i++) left *= 1 - mid / 10000.0;
+        if (left <= all) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
 
 #define CHEST_FLOORS 20             /* one floor in so many has one */
 /* a pitfall: one floor in so many of a hundred, where Friends of Mineral Town has them */
@@ -188,7 +203,7 @@ static void make_floor(void) {
         order[n++] = i;
     }
     for (int i = n - 1; i > 0; i--) { int k = (int)roll((uint32_t)i + 1), t = order[i]; order[i] = order[k]; order[k] = t; }
-    int rocks = wide ? w * h * 3 / 10 : rocks_of(floor), ladders = 0;
+    int rocks = rocks_here(floor), ladders = 0;
     const uint8_t *dig = kind == LAKE ? LAKE_DIG[LAKE_DIG_AT[floor]] : SPRING_DIG[SPRING_DIG_AT[floor]];
     for (int i = 0; i < n; i++) {
         int id = order[i], x = id / h, y = id % h;
@@ -519,8 +534,7 @@ uint32_t mine_item_known(uint32_t known, uint32_t id) { return item_is_new((int1
 /* ------------------------------------------------------------------ the hammer */
 static const uint8_t GODDESS_FLOOR[9] = { 60, 102, 123, 152, 155, 171, 190, 202, 222 };
 static const uint8_t KAPPA_FLOOR[9] = { 0, 40, 60, 80, 120, 140, 160, 180, 255 };
-static const uint16_t GODDESS_ODDS[9] = { 2131, 977, 977, 391, 2131, 977, 2131, 391, 977 };         /* of 10000 a rock */
-static const uint16_t KAPPA_ODDS[9] = { 39, 213, 213, 213, 426, 426, 426, 426, 10000 };
+#define JEWEL_OF(lake, floor) ((lake) ? (floor) == 255 ? 50 : (floor) >= 120 ? 2 : 1 : 10)     /* of 256 a rock, in the GBA's */
 
 #define MYTHIC_ODDS 10              /* of 256 a rock, on the Goddess Jewels' floors once the six tools are blessed (1 in the GBA's) */
 static uint32_t rock_item(void) {
@@ -532,7 +546,7 @@ static uint32_t rock_item(void) {
     uint32_t found = is_lake ? S_KAPPA : S_GODDESS;
     for (int i = 0; i < 9; i++) {
         if ((is_lake ? KAPPA_FLOOR : GODDESS_FLOOR)[i] != floor || MEM_R16(found) >> i & 1) continue;
-        if (!lucky() && roll(10000) >= (is_lake ? KAPPA_ODDS : GODDESS_ODDS)[i]) continue;
+        if (!lucky() && (int)roll(10000) >= as_likely(JEWEL_OF(is_lake, floor), floor)) continue;
         MEM_W16(found, (uint16_t)(MEM_R16(found) | 1u << i));
         return NEW_ITEM + (is_lake ? ITEM_KAPPA_JEWEL : ITEM_GODDESS_JEWEL);
     }
@@ -729,7 +743,7 @@ static int only_one(int id) {
     id -= (int)NEW_ITEM;
     return id == ITEM_TELEPORT_STONE || id == ITEM_GODDESS_GEM || id == ITEM_KAPPA_GEM || id == ITEM_GODDESS_JEWEL || id == ITEM_KAPPA_JEWEL;
 }
-void mine_thrown(uint32_t item) { if (!g_view2_run && (only_one((int16_t)MEM_R16(item)) || sprinkler_stands(item))) lost = (int16_t)MEM_R16(item); }
+void mine_thrown(uint32_t item) { if (!g_view2_run && only_one((int16_t)MEM_R16(item))) lost = (int16_t)MEM_R16(item); }
 
 /* ------------------------------------------------------------------ the curses, broken as in the GBA's */
 enum { SICKLE, HOE, AXE, HAMMER, CAN, ROD };

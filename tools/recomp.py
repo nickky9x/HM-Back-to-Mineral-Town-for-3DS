@@ -488,7 +488,7 @@ SITE_HOOKS[0x80011C84] = 'savestate_point(c);'
 # Widescreen (runtime/edgefill.c): the area's ground drawn again past its edge, once the model renderer
 # (8001C0D4) has drawn the area's objects; in the delay slot of its last call (jal 80037848), s3 = the
 # TMD, s0 = past the objects' points.
-SITE_HOOKS[0x8001C194] = 'edge_fill(c);'
+SITE_HOOKS[0x8001C194] = 'sprite_book_draw(c); edge_fill(c);'
 # The title's last line (runtime/newitems.c): "Back To Mineral Town", as its logo goes to the video memory
 ENTRY_HOOKS[0x8003CBA8] = 'title_logo(c);'
 # Waits that only an event can end, on the 3DS counted at once up to the last turn before that event:
@@ -783,7 +783,7 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800D6B44: 'R[5] = item_picture_at(R[5]);'
                                      0x800F7864: 'R[2] = item_pieces(R[2], R[3]);',
                                      0x800F6C28: 'menu_picture_places(R[10], R[16]);'})
 # The mines of 255 floors (bigmine, runtime/mine.c)
-MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c); sprinkler_draw(c); sprite_book_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
+MODULE_ENTRY_HOOKS['GF_FARM'].update({0x800DC148: 'mine_draw(c); sprinkler_draw(c);', 0x80112D10: 'mine_reset();', 0x800BE6E4: 'if (mine_solid(c)) return;',
                                       0x80113310: 'if (mine_no_dig()) { R[2] = 0; return; } if (mine_wide_dig(c)) return;', 0x801136D0: 'if (mine_which_square(c)) return;',
                                       0x80112EC4: 'if (mine_ladder_asked(c)) return;', 0x80113124: 'if (mine_repaint()) return;', 0x80113A20: 'if (mine_dig_item(c)) return;',
                                       0x800C541C: 'if (mine_hammer(c)) return;', 0x800CBF70: 'mine_thrown(R[5]);'})

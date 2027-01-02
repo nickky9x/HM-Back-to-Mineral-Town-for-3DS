@@ -65,11 +65,12 @@ int shed_hammer(CPU *c) {
     memcpy(c->r, regs, sizeof regs);
     int id = at ? (int16_t)MEM_R16(at) : 0;
     int gives = id == 58 ? 1 : id == 59 || id == 60 || (id >= 364 && id <= 369) ? 6 : 0;
-    if (!gives && id != BROKEN) return 0;
-    if (id == BROKEN) {                 /* cleared with the blow alone (a stone's shards are too many for it, and a broken fence's are wood) */
+    if (!gives && id != BROKEN && id != POST) return 0;
+    if (id == BROKEN || id == POST) {   /* a post, whole or broken, is gone for good: it sinks away as the game's broken fence does (sprinkler.c draws it) */
         int ground = MEM_R16(at + 2), wet = ground == 361 || ground == 363;
         for (uint32_t k = 4; k < 8; k++) MEM_W8(at + k, 0);
         if (ground >= 359 && ground <= 363) { MEM_W16(at, wet ? 361 : 360); MEM_W16(at + 2, wet ? 361 : 360); } else MEM_W16(at, 0);
+        post_sinks((int)a[0], (int16_t)a[1], (int16_t)a[2], id == BROKEN);
         c->r[2] = 1;
         return 1;
     }

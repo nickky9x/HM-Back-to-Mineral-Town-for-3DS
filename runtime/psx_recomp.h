@@ -590,6 +590,7 @@ void sprite_away(CPU *c);
 void sprite_loads_fresh(void);
 int bell_send_all(int out);
 void sprite_book_draw(CPU *c);
+void post_sinks(int field, int col, int row, int broken);
 int sprite_book_press(CPU *c);
 void ui_sprites_open(void);
 int crop_product(int id, int *ripe);

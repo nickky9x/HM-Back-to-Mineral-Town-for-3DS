@@ -203,6 +203,7 @@ hand_not_in_bag = What's in your hand doesn't go in the rucksack
 bag_full = The rucksack is full
 x_put_away = Put away what's in your hand to use X
 x_choose = Choose the tool for X in the rucksack
+x_no_bell = Ring the Mystrile Bell with ZL or Y.
 x_no_tool = X has no tool now
 x_tap_tool = Tap the tool that goes on X
 curse_about = Cursed, level 6: see Carter

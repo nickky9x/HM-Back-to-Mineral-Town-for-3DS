@@ -147,26 +147,56 @@ static int pictures(void) {
         && own_picture(POST_REC(1), POST_DATA(1), BROKEN_POST_DOTS, FOOT, BROKEN_POST_PAL, PLACE_X + 16, 0, PLACE_Y + COLOURS_Y + 4);
 }
 
+/* A post the hammer hit goes down into the ground: whole while the hammer lies on it, then in steps, the top of its picture that
+ * much lower, by a record of its own (the last of the eight) */
+#define SINKERS 9
+#define SINK_WAIT 7                      /* drawings of the field */
+#define SINK_STEP 2
+static struct { int8_t on, field, broken; int16_t col, row; int age; } sinker[SINKERS];
+void post_sinks(int field, int col, int row, int broken) {
+    int i = 0;
+    while (i < SINKERS - 1 && sinker[i].on) i++;
+    sinker[i].on = 1; sinker[i].field = (int8_t)field; sinker[i].broken = (int8_t)broken;
+    sinker[i].col = (int16_t)col; sinker[i].row = (int16_t)row; sinker[i].age = 0;
+}
+static uint32_t sinking(uint32_t field, int col, int row) {     /* the record to draw there, 0 none */
+    for (int i = 0; i < SINKERS; i++) {
+        if (!sinker[i].on || sinker[i].field != (int8_t)field || sinker[i].col != col || sinker[i].row != row) continue;
+        int step = ++sinker[i].age - SINK_WAIT, k = sinker[i].broken, tall = k ? 15 : 23;
+        if (step <= 0) return POST_REC(k);
+        int down = tall * ((step + SINK_STEP - 1) / SINK_STEP) / 5;
+        if (down >= tall) { sinker[i].on = 0; return 0; }
+        if (!one_picture(POST_REC(7), POST_DATA(7), k ? BROKEN_POST_DOTS : POST_DOTS, 8, 31 - down, 7 - 30 + down, k ? BROKEN_POST_PAL : POST_PAL, PLACE_X + 8 + k * 8, 0, PLACE_Y + COLOURS_Y + 3 + k)) return 0;
+        return POST_REC(7);
+    }
+    return 0;
+}
+
 static int there;                        /* the pictures are in the VRAM: sent again with each area and now and then (a menu or a save state may bring others) */
 
 /* (the area's own drawing, 800DC148) */
 void sprinkler_draw(CPU *c) {
     static int last;
     static uint32_t last_new;
+    static int sink_area;
     int area = MEM_R16(AREA_KIND);
     static unsigned frames;
     if (area != last || !(++frames & 127)) { last = area; there = 0; last_new = 1; }
+    if (area != sink_area) { sink_area = area; memset(sinker, 0, sizeof sinker); }
     if ((area != FARM && area != HOTHOUSE) || g_view2_run) return;
     if (MEM_R32(0x8006C848u) & DRAW_NOT) return;
     uint32_t field = area == HOTHOUSE;
     if (!field) giant_draw(c, last_new);
     last_new = 0;
+    int any = 0;
+    for (int i = 0; i < SINKERS; i++) any |= sinker[i].on;
     int rows = field ? 32 : ROWS, cols = field ? 32 : COLS;
     for (int row = 0; row < rows; row++) for (int col = 0; col < cols; col++) {
         uint32_t at = field ? call(c, FIELD_AT, 1, (uint32_t)col, (uint32_t)row, 0, 0, 0) : FARM_FIELD + (uint32_t)(row * COLS + col) * 8;
         int id = at ? (int16_t)MEM_R16(at) : 0, k = kind_of(id);
         if (id == POST) k = KINDS; else if (id == BROKEN) k = KINDS + 1;
-        if (k < 0) continue;
+        uint32_t sinks = k < 0 && any ? sinking(field, col, row) : 0;
+        if (k < 0 && !sinks) continue;
         if (!there && !(there = pictures())) return;
         int x = col * 400 - 4050, z = 1250 - row * 400;
         if (field) {
@@ -179,7 +209,7 @@ void sprinkler_draw(CPU *c) {
         MEM_W16(WORK + 4, (uint16_t)z);
         if (!call(c, PROJECT, WORK, WORK + 8, 0, 0, 0, 0)) continue;
         uint32_t list = MEM_R32(MEM_R32(0x8005E3C0u) + 288u) + (MEM_R32(WORK + 16) >> 2 << 2);
-        call(c, DRAW_PICTURE, list, k >= KINDS ? POST_REC(k - KINDS) : REC + (uint32_t)k * 48, 0, 0, MEM_R16(WORK + 8), MEM_R16(WORK + 12));
+        call(c, DRAW_PICTURE, list, sinks ? sinks : k >= KINDS ? POST_REC(k - KINDS) : REC + (uint32_t)k * 48, 0, 0, MEM_R16(WORK + 8), MEM_R16(WORK + 12));
     }
 }
 

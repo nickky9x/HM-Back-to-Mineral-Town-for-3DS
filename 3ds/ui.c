@@ -368,6 +368,7 @@ static void set_second(int place) {                 /* -1: none */
     u16 id = place < 0 ? 0 : now.bag[TOOL][place].id;
     if (place >= 0 && !id) return;
     if (!now.in_game) { say(T(cant_swap_now)); return; }      /* the demo's tools */
+    if (id == (int)NEW_ITEM + ITEM_MYSTRILE_BELL) { say(T(x_no_bell)); for_x = false; changed++; return; }
     second = id;
     for_x = false;
     note[0] = 0;
@@ -1404,6 +1405,7 @@ void ui_frame(int frame, bool held, int x, int y) {
         static u16 had;
         if (demo) {}                               /* (not the player's things) */
         else if (second && c.hand[TOOL].id == second && had && had != second && place_of_tool(had) >= 0) { second = had; store = true; }
+        if (second == (int)NEW_ITEM + ITEM_MYSTRILE_BELL) { second = 0; store = true; }        /* (it is rung with ZL and Y, never X) */
         if (!demo && second && c.hand[TOOL].id != second) {      /* upgraded, or no longer carried */
             int k = place_of_tool((u16)second), id = k < 0 ? second : c.bag[TOOL][k].id;
             if (id != second) { second = id; store = true; }

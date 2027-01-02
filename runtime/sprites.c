@@ -1384,52 +1384,96 @@ void sprite_text_tick(CPU *c) {
 }
 
 /* ------------------------------------------------------------------ the notebook in their house: who does what (3ds/ui.c shows it) */
-#define NOTEBOOK_X 350                   /* the table's end by the door */
-#define NOTEBOOK_Y (-330)
-#define NOTEBOOK_Z (-990)
+#define NOTEBOOK_X 180                   /* on the table, at its end by the door */
+#define NOTEBOOK_Z (-700)
 #define FRIEND 50
-/* a book with a green cover, on their table */
-static const char *const BOOK[14] = {
-    "........11111...",
-    "......112222211.",
-    "....1122333332221",
-    "..1122333343332211",
-    "11223344333322211",
-    "1223333332221551.",
-    "1122332221155651.",
-    ".151122115566551.",
-    ".1551115566551...",
-    "..15555665511....",
-    "...1555511.......",
-    "....1111.........",
-};
-static const uint16_t BOOK_PAL[16] = { 0, 0x8000 | 1 << 10 | 7 << 5 | 2, 0x8000 | 3 << 10 | 15 << 5 | 5, 0x8000 | 5 << 10 | 22 << 5 | 8, 0x8000 | 13 << 10 | 30 << 5 | 20, 0x8000 | 18 << 10 | 25 << 5 | 27, 0x8000 | 27 << 10 | 31 << 5 | 31 };
-#define BOOK_REC 0x8001CD00u             /* (the sprinklers' place: they are not here) */
-#define BOOK_DATA 0x8001CD90u
-#define BOOK_WORK 0x8001CFF0u
+/* The book that lies on Chef's kitchen counter, once more: its polygons, found in the house's model by where they are, are copied to
+ * the table, half as big again, with its yellow made the green of a bed there. Drawn by the game's own drawer of a part. */
+#define BOOK_PART 0x8001CD00u            /* (the sprinklers' place: they are not here) as a part's record, 28 bytes */
+#define BOOK_CORNERS 0x8001CD20u         /* 8 bytes each */
+#define BOOK_POLYS 0x8001CDC0u           /* to 8001CFF0 */
+#define BOOK_COVER 0x3AA4u               /* the colours of its cover */
+#define GREEN_Y 32                       /* ours, at 960 of the VRAM */
+#define GREEN ((uint32_t)GREEN_Y << 6 | 960u >> 4)
+#define PAGES ((uint32_t)(GREEN_Y + 1) << 6 | 960u >> 4)
+#define AREA_MODEL 0x80128818u
+#define DRAW_PART 0x8001C37Cu
+static int book_copied;
+static int copy_book(uint32_t model) {
+    static const int16_t LO[3] = { -1385, -145, -40 }, HI[3] = { -1255, -115, 110 }, MID[3] = { -1320, -120, 37 }, TO[3] = { NOTEBOOK_X, -162, NOTEBOOK_Z };
+    uint32_t table = model + 12, to = BOOK_POLYS;
+    int parts = (int)MEM_R32(model + 8), n = 0, corners = 0;
+    for (int i = 0; i < parts && i < 200; i++) {
+        uint32_t part = table + 28u * (uint32_t)i, from = table + MEM_R32(part), p = table + MEM_R32(part + 16);
+        for (int k = (int)MEM_R32(part + 20); k > 0; k--) {
+            uint32_t kind = MEM_R32(p) >> 16 & 0xFDFFu, size, at;
+            if (kind == 0x2D01u) { size = 32; at = 24; } else if (kind == 0x3D01u) { size = 44; at = 36; }
+            else { size = kind == 0x2101u || kind == 0x2901u ? 16 : kind == 0x3101u ? 24 : kind == 0x3501u ? 36 : kind == 0x2501u || kind == 0x3901u ? 28 : 0; at = 0; }
+            if (!size) return 0;
+            int in = at != 0;
+            for (uint32_t j = 0; j < 4 && in; j++) for (uint32_t a = 0; a < 3; a++) {
+                int v = (int16_t)MEM_R16(from + 8u * MEM_R16(p + at + j * 2) + a * 2);
+                in &= v >= LO[a] && v <= HI[a];
+            }
+            /* (those of one colour first, as the drawer wants them: here they come so) */
+            if (in && n < 8 && to + size <= 0x8001CFF0u) {
+                for (uint32_t j = 0; j < size; j += 4) MEM_W32(to + j, MEM_R32(p + j));
+                int flat = MEM_R16(from + 8u * MEM_R16(p + at) + 2) == MEM_R16(from + 8u * MEM_R16(p + at + 4) + 2) && MEM_R16(from + 8u * MEM_R16(p + at) + 2) == MEM_R16(from + 8u * MEM_R16(p + at + 2) + 2);
+                if (MEM_R16(p + 6) == BOOK_COVER) MEM_W16(to + 6, (uint16_t)(flat ? GREEN : PAGES));       /* (its sides: the pages) */
+                if (MEM_R16(p + 6) == BOOK_COVER && !flat) for (uint32_t j = 20; j < at; j += 4) MEM_W32(to + j, n & 1 ? 0x788A8Cu : 0x8EA0A4u);
+                for (uint32_t j = 0; j < 4; j++) {
+                    int16_t v[3];
+                    for (uint32_t a = 0; a < 3; a++) v[a] = (int16_t)(TO[a] + ((int16_t)MEM_R16(from + 8u * MEM_R16(p + at + j * 2) + a * 2) - MID[a]) * 3 / 2);
+                    int m = 0;
+                    while (m < corners && ((int16_t)MEM_R16(BOOK_CORNERS + (uint32_t)m * 8) != v[0] || (int16_t)MEM_R16(BOOK_CORNERS + (uint32_t)m * 8 + 2) != v[1] || (int16_t)MEM_R16(BOOK_CORNERS + (uint32_t)m * 8 + 4) != v[2])) m++;
+                    if (m == corners) {
+                        if (corners == 20) return 0;
+                        for (uint32_t a = 0; a < 3; a++) MEM_W16(BOOK_CORNERS + (uint32_t)m * 8 + a * 2, (uint16_t)v[a]);
+                        MEM_W16(BOOK_CORNERS + (uint32_t)m * 8 + 6, 0);
+                        corners++;
+                    }
+                    MEM_W16(to + at + j * 2, (uint16_t)m);
+                }
+                to += size;
+                n++;
+            }
+            p += size;
+        }
+    }
+    MEM_W32(BOOK_PART, BOOK_CORNERS - BOOK_PART); MEM_W32(BOOK_PART + 4, (uint32_t)corners);
+    MEM_W32(BOOK_PART + 8, 0); MEM_W32(BOOK_PART + 12, 0);
+    MEM_W32(BOOK_PART + 16, BOOK_POLYS - BOOK_PART); MEM_W32(BOOK_PART + 20, (uint32_t)n); MEM_W32(BOOK_PART + 24, 1);
+    LOGI("sprites: the book, %d polygons, %d corners", n, corners);
+    return n > 0;
+}
+static void green_cover(void) {          /* (the cover's sixteen go from dark to light too) */
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)GREEN_Y << 16 | 960u);
+    gpu_write_gp0(2u << 16 | 16u);
+    uint32_t two = 0;
+    for (int i = 0; i < 32; i++) {
+        int v = 5 + (i & 15), c = i < 16 ? 0x8000 | (v * 3 / 10) << 10 | (v + v / 10) << 5 | v * 9 / 20 : 0x8000 | (17 + v / 2) << 10 | (19 + v / 2) << 5 | (20 + v / 2);
+        two = i & 1 ? two | (uint32_t)c << 16 : (uint32_t)c;
+        if (i & 1) gpu_write_gp0(two);
+    }
+}
+/* in the drawing of a model (8001C194, its parts drawn; s3 the model): the house's */
 void sprite_book_draw(CPU *c) {
-    static int there;
     static unsigned frames;
-    if (g_view2_run || !g_cfg.spritehire || MEM_R16(AREA_KIND) != HOUSE_KIND) { there = 0; return; }
-    if (!there || !(++frames & 127)) {
-        uint8_t dots[512] = { 0 };
-        for (int y = 0; y < 12; y++) for (int x = 0; x < 17 && BOOK[y][x]; x++) if (BOOK[y][x] >= '1') dots[(20 + y - 2) * 16 + (x + 7) / 2] |= (uint8_t)((BOOK[y][x] - '0') << ((x + 7) & 1) * 4);
-        there = own_picture(BOOK_REC, BOOK_DATA, dots, 29, BOOK_PAL, 960, 0, 32);
-        if (!there) return;
-    }
+    if (g_view2_run || !g_cfg.spritehire || MEM_R16(AREA_KIND) != HOUSE_KIND) { book_copied = 0; return; }
+    uint32_t model = c->r[19];
+    if (model != MEM_R32(AREA_MODEL) || MEM_R32(0x800A0490u)) return;
+    if (!book_copied || MEM_R32(BOOK_PART + 16) != BOOK_POLYS - BOOK_PART) book_copied = copy_book(model) ? 1 : -1;
+    if (book_copied < 0) return;
+    if (!(frames++ & 63)) green_cover();
     uint32_t regs[32], hi = c->hi, lo = c->lo;
-    MEM_W16(BOOK_WORK, (uint16_t)NOTEBOOK_X); MEM_W16(BOOK_WORK + 2, (uint16_t)NOTEBOOK_Y); MEM_W16(BOOK_WORK + 4, (uint16_t)NOTEBOOK_Z);
     memcpy(regs, c->r, sizeof regs);
-    c->r[29] -= 0x80;
-    c->r[4] = BOOK_WORK; c->r[5] = BOOK_WORK + 8; c->r[6] = c->r[7] = 0;
-    MEM_W32(c->r[29] + 16, 0); MEM_W32(c->r[29] + 20, 0);
-    call_addr(c, 0x800F5888u);
-    if (c->r[2]) {
-        c->r[4] = MEM_R32(MEM_R32(0x8005E3C0u) + 288u) + (((MEM_R32(BOOK_WORK + 16) >> 2) - 8u) << 2);
-        c->r[5] = BOOK_REC; c->r[6] = c->r[7] = 0;
-        MEM_W32(c->r[29] + 16, MEM_R16(BOOK_WORK + 8)); MEM_W32(c->r[29] + 20, MEM_R16(BOOK_WORK + 12));
-        call_addr(c, 0x80015EE8u);
-    }
+    c->r[4] = BOOK_PART;
+    c->r[5] = BOOK_PART;
+    uint32_t set = MEM_R32(0x8005E3C0u), list = MEM_R32(set + 288);
+    MEM_W32(set + 288, list - 32 * 4);               /* (before the table it lies on, in the drawing order) */
+    call_addr(c, DRAW_PART);
+    MEM_W32(set + 288, list);
     memcpy(c->r, regs, sizeof regs);
     c->hi = hi;
     c->lo = lo;
