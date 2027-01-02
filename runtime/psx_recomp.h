@@ -574,6 +574,7 @@ void sprite_debug(int what);
 #define KEPT_CREW 0x8001C42Cu            /* a bit a sprite: it clears the field (sprites.c) */
 typedef struct { int which, friendship, ready, skill[3], job, days; } SpriteLine;      /* job 0 none, 1 harvest, 2 water, 3 animals, 4 clear */
 SpriteLine sprite_line(int i);
+void basket_reach(CPU *c);
 int sprite_board_done(void);
 int sprite_days_price(int days);
 void sprite_board_job(int i, int job);

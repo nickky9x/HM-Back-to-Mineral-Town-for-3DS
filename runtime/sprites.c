@@ -1403,7 +1403,7 @@ static const char *const BOOK[14] = {
     "...1555511.......",
     "....1111.........",
 };
-static const uint16_t BOOK_PAL[16] = { 0, 0x8000 | 3 << 10 | 6 << 5 | 3, 0x8000 | 6 << 10 | 13 << 5 | 6, 0x8000 | 9 << 10 | 19 << 5 | 9, 0x8000 | 13 << 10 | 28 << 5 | 27, 0x8000 | 18 << 10 | 25 << 5 | 27, 0x8000 | 24 << 10 | 30 << 5 | 31 };
+static const uint16_t BOOK_PAL[16] = { 0, 0x8000 | 1 << 10 | 7 << 5 | 2, 0x8000 | 3 << 10 | 15 << 5 | 5, 0x8000 | 5 << 10 | 22 << 5 | 8, 0x8000 | 13 << 10 | 30 << 5 | 20, 0x8000 | 18 << 10 | 25 << 5 | 27, 0x8000 | 27 << 10 | 31 << 5 | 31 };
 #define BOOK_REC 0x8001CD00u             /* (the sprinklers' place: they are not here) */
 #define BOOK_DATA 0x8001CD90u
 #define BOOK_WORK 0x8001CFF0u

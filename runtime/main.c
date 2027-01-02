@@ -323,7 +323,12 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "birthdays")) g_cfg.birthdays = atoi(val);
     else if (!strcmp(key, "staminabar")) g_cfg.staminabar = atoi(val);
     else if (!strcmp(key, "bulkfood")) g_cfg.bulkfood = atoi(val);
+#ifndef __3DS__
     else if (!strcmp(key, "spritehire")) g_cfg.spritehire = atoi(val);
+#else
+    else if (!strcmp(key, "spritehire")) {}         /* (older ini files have it off: it is on now, by another name) */
+    else if (!strcmp(key, "hiresprites")) g_cfg.spritehire = atoi(val);
+#endif
     else if (!strcmp(key, "spritespeed")) g_cfg.spritespeed = atoi(val);
     else if (!strcmp(key, "sturdygreenhouse")) g_cfg.sturdygreenhouse = atoi(val);
     else if (!strcmp(key, "biggreenhouse")) g_cfg.biggreenhouse = atoi(val);
@@ -667,7 +672,7 @@ int main(int argc, char **argv) {
     g_cfg.scale = 3;
     g_cfg.aspect_4_3 = 1;
     g_cfg.vsync = 1;
-    g_cfg.bagstack = g_cfg.bigmine = g_cfg.bestgoods = g_cfg.animalcare = g_cfg.slowcrops = g_cfg.horsefree = g_cfg.sprinkler = g_cfg.minefinds = g_cfg.minewide = g_cfg.soscrops = g_cfg.stoneshed = 1;      /* the mod's (oldage: off) */
+    g_cfg.bagstack = g_cfg.bigmine = g_cfg.bestgoods = g_cfg.animalcare = g_cfg.slowcrops = g_cfg.horsefree = g_cfg.sprinkler = g_cfg.minefinds = g_cfg.minewide = g_cfg.spritehire = g_cfg.soscrops = g_cfg.stoneshed = 1;      /* the mod's (oldage: off) */
     g_cfg.allow_fast_forward = 1;
     g_cfg.autoslot = 1;
     g_cfg.artfix = 1;

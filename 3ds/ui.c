@@ -106,7 +106,7 @@ static Patch rules[] = {
     P(biggreenhouse, biggreenhouse, 1, 1, 1),
     P(bigfridge, bigfridge, 1, 1, 1),
     P(buildorder, buildorder, 1, 1, 1),
-    P(spritehire, spritehire, 1, 1, 1),
+    { "hiresprites", T(opt_spritehire), T(opt_spritehire_about), &g_cfg.spritehire, 1, 1, 1, 0, 0 },
     P(outfitshop, outfitshop, 1, 1, 1),
     P(easyfish, easyfish, 1, 0, 0),
     P(minedig, minedig, 1, 0, 0),
@@ -2650,7 +2650,9 @@ static const char *const crew_does[5] = { T(crew_none), T(crew_harvest), T(crew_
 #define CREW_KEYS (H_HEAD + 166)
 #define CREW_KEY_X(k) ((k) < 3 ? 2 + (k) * 56 : (k) == 3 ? 170 : 252)       /* three for the days, Hire, Close */
 #define CREW_KEY_W(k) ((k) < 3 ? 55 : (k) == 3 ? 81 : 66)
-void ui_sprites_open(void) { memset(crew_job, 0, sizeof crew_job); sprites_open = true; note[0] = 0; changed++; }
+void ui_sprites_open(void) {
+    if (!g_cfg.spritehire) { say(T(crew_off)); return; }
+    memset(crew_job, 0, sizeof crew_job); sprites_open = true; note[0] = 0; changed++; }
 static void leaf(int x, int y, u16 c) { draw_rect(x + 2, y, 3, 1, c); draw_rect(x + 1, y + 1, 5, 1, c); draw_rect(x, y + 2, 6, 2, c); draw_rect(x, y + 4, 4, 1, c); draw_rect(x, y + 5, 1, 2, c); }
 static void star(int x, int y, u16 c) { draw_rect(x + 3, y, 1, 7, c); draw_rect(x + 2, y + 1, 3, 4, c); draw_rect(x, y + 2, 7, 2, c); draw_rect(x + 1, y + 5, 2, 1, c); draw_rect(x + 4, y + 5, 2, 1, c); }
 static void page_sprites(void) {

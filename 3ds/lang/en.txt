@@ -577,4 +577,5 @@ crew_not_yet = Not yet
 crew_for_days = %d days
 crew_for_day = %d day
 crew_hire = Hire
+crew_off = Turn on Hire the Sprites in the options first.
 crew_why = It does not know you well enough yet: give it gifts.

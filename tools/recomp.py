@@ -688,7 +688,7 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   0x800CC0F8: 'if (p2_thrown(c)) return;',
                                   # a thrown item's flight (800CC7CC, a0 = the item): falling near a
                                   # shipping bin, it goes in (runtime/fixes.c)
-                                  0x800CC7CC: 'if (ship_reach(c)) { R[2] = 1; return; }',
+                                  0x800CC7CC: 'basket_reach(c); if (ship_reach(c)) { R[2] = 1; return; }',
                                   # the area's events under the farmer (800BDCE8): the X doors' boxes
                                   # wider for the player's look (runtime/fixes.c)
                                   0x800BDCE8: 'if (door_reach(c)) return;',

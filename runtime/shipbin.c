@@ -188,6 +188,22 @@ static int put_in(uint32_t box, uint32_t places, int16_t item, uint16_t more, in
 
 static int box_put(int16_t item, uint16_t more, int n) { return put_in(BOX_AT, BOX_PLACES, item, more, n); }
 
+/* each frame of a thing thrown (800CC7CC, a0: +2 the item, +12 its fall, +20 / +28 its speed, +36 / +40 / +44 where): what comes
+ * down near the basket on the ground goes on down in it (the game takes only what lands within 200 of its middle) */
+#define BASKET_LIES 0x8007A60Cu     /* -> its record: the area's kind, +8 / +12 / +16 where */
+#define BASKET_REACH 420
+void basket_reach(CPU *c) {
+    uint32_t s = c->r[4], b = MEM_R32(BASKET_LIES);
+    int16_t id = (int16_t)MEM_R16(s + 2u);
+    if (!g_cfg.bagstack || g_view2_run || id <= 0 || id == 101 || id == 390 || (int32_t)MEM_R32(s + 12u) <= 0 || b >> 21 != 0x80000000u >> 21) return;
+    if ((int16_t)MEM_R16(b) != (int16_t)MEM_R16(0x800A0466u) || !MEM_R16(item_info(id) + 18u)) return;
+    int32_t dx = (int32_t)(MEM_R32(s + 36u) - MEM_R32(b + 8u)), dz = (int32_t)(MEM_R32(s + 44u) - MEM_R32(b + 16u)), up = (int32_t)(MEM_R32(b + 12u) - MEM_R32(s + 40u));
+    if (dx < -BASKET_REACH || dx > BASKET_REACH || dz < -BASKET_REACH || dz > BASKET_REACH || up < -40 || up > 400) return;
+    MEM_W32(s + 36u, MEM_R32(b + 8u));
+    MEM_W32(s + 44u, MEM_R32(b + 16u));
+    MEM_W32(s + 20u, 0);
+    MEM_W32(s + 28u, 0);
+}
 /* entry of 800F3E44 (a0 a thing thrown or put in the basket; v0 0, 1 it is full) */
 int basket_throw_in(CPU *c) {
     if (!g_cfg.bagstack || g_view2_run) return 0;
