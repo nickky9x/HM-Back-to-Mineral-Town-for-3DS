@@ -80,7 +80,7 @@ Mythic hoe tills 18 squares ahead, 5 wide; a Mythic can waters 12 ahead, 21 wide
 - **Stone:** the wood shed keeps lumber and stone, 999 of each. Stone fences do not rot (a hurricane or a blizzard may break a
   post), and Gotz's buildings take less lumber and some stone.
 - **Harvest Sprites:** the green notebook on their table shows on the bottom screen who can work, how good they are at each
-  job and what they do; hire them for 1, 3 or 7 days (50G a day each). They can clear the field too, get better the more they work, and put
+  job and what they do; hire them for 1, 3 or 7 days (50G a day each). They can clear the field too, get better the more they work (at 150 a little faster and three squares at a time, at 255 half as fast again and nine), and put
   the animals' products through your makers before they ship them.
 - **Two bells:** any bell calls the animals to you (Y). Saibara makes a Mystrile bell (1 Mystrile, 5,000 G, 3 days): with it
   equipped, ZL sends them all out or in.
@@ -111,13 +111,17 @@ effect the next time the game starts, the others at once.
 | **FoMT Animal Products** | P and X grades, X dishes, new pictures | Animals give up to golden. What you have stays |
 | **FoMT Animal Care** | Brushing gives hearts. The bell (Y) calls the animals to you by the shortest way, chickens too, faster with more hearts. With the Mystrile bell ZL sends them in or out | As on the disc |
 | **FoMT Old Age** (off at first) | Chickens can die of old age from 3 years, cows and sheep from 5 | They stay as they are |
-| **Slow in Crops** | Slower through crops (60%) and weeds (75%), with walking through crops on | Full speed |
+| **Walk Through Crops** | You walk through crops (at 60% of your speed) and weeds (75%) | They stand in your way |
 | **Horse Goes Along** | Ride him in every open-air area, a bag on his back. Left out, he is in the stable the next morning | He stays on the farm. What is in the bag is kept |
 | **Sprinklers** | Saibara makes them, and they water every morning | He makes none, and those you have stand still |
 | **Mine Surprises** | Pitfalls, chests, junk and rare finds (with the FoMT Mine System) | As in 1.0 |
 | **Wide Mine Floors** | Every 3rd and 5th floor is bigger: up to 20 x 12 squares (with the FoMT Mine System) | As in 1.0 |
 | **SoS Crops** | Jeff has the new seeds, and crops may grow giant | No new seeds, no giants. What is planted still grows |
 | **Stone Shed** | Stone in the shed, stone fences, buildings of lumber and stone | Lumber alone, as on the disc. Your stone is kept |
+| **Hire the Sprites** | The notebook on their table, 50G a day each | As on the disc |
+
+Five of the port's own options are gone, as this mod does the same and more: Egg quality, Choose the amount, Walk through crops,
+Bell calls them all and Whole mine floor.
 
 There is also a **Debug mode**, last in the list, to try everything at once. It asks for a code. You know the one.
 

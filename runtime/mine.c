@@ -536,7 +536,7 @@ static const uint8_t GODDESS_FLOOR[9] = { 60, 102, 123, 152, 155, 171, 190, 202,
 static const uint8_t KAPPA_FLOOR[9] = { 0, 40, 60, 80, 120, 140, 160, 180, 255 };
 #define JEWEL_OF(lake, floor) ((lake) ? (floor) == 255 ? 50 : (floor) >= 120 ? 2 : 1 : 10)     /* of 256 a rock, in the GBA's */
 
-#define MYTHIC_ODDS 10              /* of 256 a rock, on the Goddess Jewels' floors once the six tools are blessed (1 in the GBA's) */
+#define MYTHIC_ODDS 3               /* of 256 a rock, on the Goddess Jewels' floors once the six tools are blessed (1 in the GBA's, with three times the rocks) */
 static uint32_t rock_item(void) {
     static const uint16_t spring[7] = { 312, 124, 123, 122, 96, 97, 98 };
     static const uint16_t lake[13] = { 312, NEW_ITEM + ITEM_AMETHYST, NEW_ITEM + ITEM_AGATE, NEW_ITEM + ITEM_FLUORITE, NEW_ITEM + ITEM_PERIDOT, NEW_ITEM + ITEM_TOPAZ,

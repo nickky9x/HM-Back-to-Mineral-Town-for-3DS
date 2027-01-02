@@ -175,7 +175,7 @@ uint32_t crop_walk_mask(CPU *c, uint32_t mask, uint32_t why, uint32_t player, ui
     x_looking = why == 24;
     if (why == 56 || why == 0) mask = run_through_mask(mask, player);
     if (bell_leading()) mask &= ~(0x2u | 0x4u | 0x8u);          /* the herd, the chickens */
-    if (!g_cfg.cropwalk) return mask;
+    if (!g_cfg.cropwalk && !g_cfg.slowcrops) return mask;
     if (why == 56 || why == 0) return mask | CROP_WALK;
     if (why == 24) { crop_face_point(c, sp, player); return mask | CROP_FACE; }
     return mask;
@@ -1570,7 +1570,7 @@ int pile_amount_asked(int *n, int *most) {
 
 /* entry of 800F7AA0: 1 = the buttons were taken here */
 int pile_amount_input(CPU *c) {
-    if (!g_cfg.pileamount || !g_cfg.bagstack) { amt_on = 0; return 0; }
+    if (!g_cfg.bagstack) { amt_on = 0; return 0; }
     if (g_view2_run) return amt_on == AMT_MENU;
     amt_go = 0;
     if (amt_on && (amt_on != AMT_MENU || !amount_still())) amt_on = 0;
@@ -1598,7 +1598,7 @@ int pile_amount_input(CPU *c) {
 /* 800FAE2C (the window's buttons, read next from the pad): the ones taken here are hidden from it
  * until 800FB094 */
 void pile_window_input(CPU *c) {
-    if (!g_cfg.pileamount || !g_cfg.bagstack) { amt_on = 0; return; }
+    if (!g_cfg.bagstack) { amt_on = 0; return; }
     if (g_view2_run) return;
     amt_go = 0;
     if (amt_on && (amt_on != AMT_WINDOW || !amount_still())) amt_on = 0;

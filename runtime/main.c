@@ -283,6 +283,9 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "p2view_upscale")) g_cfg.p2view_upscale = atoi(val);
     else if (!strcmp(key, "pgxp")) g_cfg.pgxp = atoi(val);
     else if (!strcmp(key, "perspective")) g_cfg.perspective = atoi(val);
+#ifdef __3DS__
+    else if (!strcmp(key, "cropwalk") || !strcmp(key, "bellherd") || !strcmp(key, "pileamount") || !strcmp(key, "minedig") || !strcmp(key, "eggmarks")) {}   /* ReFarmed's: this mod's own do the same and more */
+#endif
     else if (!strcmp(key, "sprite_depth")) {}   /* older ini files: always on now, with pgxp (--no-sprite-depth to compare) */
     else if (!strcmp(key, "crackfix")) g_cfg.crackfix = atoi(val);
     else if (!strcmp(key, "smoothshading")) g_cfg.smoothshading = atoi(val);

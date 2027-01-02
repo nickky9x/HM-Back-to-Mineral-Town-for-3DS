@@ -11,8 +11,8 @@
  * (+188). The hire menu (8010E6E8, state +40: 0 the job's answer, 2 shows the days question, 3 its
  * answer, 5 "never mind") asks the job, then how many days.
  *
- * With the option, sprites work in spring too, their skills are kept at the highest (255), they
- * work spritespeed times as fast (1-6, 3 by default), and the Chef always asks: after the job he asks how
+ * With the option, sprites work in spring too, their skills grow by the work, they
+ * work a little faster the better they are at it, and the Chef always asks: after the job he asks how
  * many of the sprites still free (left / right in his menu) and for how long, 1, 3 or 7 days as the
  * game (50G a day a sprite; the others ask it too), takes the money and sends that many to the same job (the others
  * first, the Chef himself last, so he stays home for the rest while any are left). The questions
@@ -57,9 +57,8 @@
 #define START_ACTION 0x8010CE80u   /* a sprite's new action (a0 the sprite, a1 the action) */
 #define SPRITE_UPDATE 0x8010CD80u  /* a sprite's frame: its action (a0 the sprite) ... */
 #define SPRITE_MOVE 0x8010CAA8u    /* ... then its move (position +56 += speed +72) */
-/* frames a sprite at work runs in one: the spritespeed option (1 = the game's pace) */
+/* frames a sprite at work runs in one, in hundredths: by its skill at the job */
 static int in_view(uint32_t rec);
-static int work_speed(void) { int v = g_cfg.spritespeed; return v < 1 ? 1 : v > 6 ? 6 : v; }
 #define FRAME_LIST_COUNT 0x80128810u /* things put on the frame's list (800BE208, up to 50) */
 #define SOUND 0x8001FABCu           /* a sound effect (5: the number window's) */
 #define SPRITE_TEXTS 0x80127CF4u   /* each sprite's hire question (bank 2); +1 its "working" one */
@@ -133,10 +132,13 @@ static uint32_t game_call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1) {
 
 /* What this mod gives them: a fourth job, clearing the field (weeds, stones, branches): the game's harvest, whose beds are those
  * (KEPT_CREW, a bit a sprite); skills that grow by the days worked, two a day; at 150 the harvest and the watering take the
- * eight squares around too, and one with the animals sees to all of them each morning (talked to, brushed) and sends them out or in
+ * squares beside too, at 255 the eight around, and one with the animals sees to all of them each morning (talked to, brushed) and sends them out or in
  * by the weather; at 255 they like working. */
 #define SKILLED 150
 #define MASTER 255
+/* a square of the 3 x 3 around the one worked: from SKILLED the two beside it, all of them at the most */
+static int reaches(int skill, int k) { return skill >= MASTER || (skill >= SKILLED && k / 3 == 1); }
+static int pace(int skill) { return skill >= MASTER ? 150 : skill >= SKILLED ? 120 : 100; }
 #define WEATHER 0x8007AD00u
 #define RAIN 1
 #define DATE 0x80070CF0u
@@ -224,6 +226,7 @@ int sprite_harvests(CPU *c) {
     inside = 0;
     uint32_t got = c->r[2];
     for (int k = 0; k < 9; k++) {
+        if (!reaches(skill(rec, 0), k)) continue;
         uint32_t at = field_at(gh, col + k % 3 - 1, row + k / 3 - 1);
         if (k == 4 || !at || !game_call(c, 0x80110790u, at, 0)) continue;
         uint32_t item = game_call(c, 0x800D85F8u, at, 0) & 0xFFFFu;
@@ -240,6 +243,7 @@ void sprite_waters(CPU *c) {
     sprite_face_bed(c);
     if (!g_cfg.spritehire || g_view2_run || index_of(rec) < 0 || skill(rec, 1) < SKILLED || !target(rec, &gh, &col, &row)) return;
     for (int k = 0; k < 9; k++) {
+        if (!reaches(skill(rec, 1), k)) continue;
         uint32_t at = field_at(gh, col + k % 3 - 1, row + k / 3 - 1);
         if (k == 4 || !at || !(game_call(c, 0x80110838u, at, 0) || game_call(c, 0x80110890u, at, 0))) continue;
         water_square(c, gh, col + k % 3 - 1, row + k / 3 - 1);
@@ -597,7 +601,7 @@ static void be_there(CPU *c, int kind) {
 }
 
 /* a sprite's frame (entry of 8010CD80, a0 the sprite; its caller moves it next with 8010CAA8): one
- * at work (actions 8-11: harvest, water, animals, coming to the farm) runs work_speed() frames */
+ * at work (actions 8-11: harvest, water, animals, coming to the farm) runs more than one, by its skill */
 void sprite_update(CPU *c) {
     static int busy;
     uint32_t rec = c->r[4];
@@ -616,9 +620,11 @@ void sprite_update(CPU *c) {
      * full early and the cows and sheep out on the farm walk a few steps, stop and turn, again
      * and again. The real frame, run next, puts the sprite on it as the game does. */
     uint32_t listed = MEM_R32(FRAME_LIST_COUNT);
-    static int more;                                /* (after their tea with all of them: 15 of a hundred faster, all Spring) */
-    int n = work_speed();
-    if (tea() && (more += 15 * n) >= 100) { more -= 100; n++; }
+    static int due[SPRITE_COUNT];
+    int i = index_of(rec), job = MEM_R16(rec + 184) & 7u;
+    due[i] += pace(skill(rec, job & 1 ? 0 : job & 2 ? 1 : 2)) * (tea() ? 115 : 100) / 100;      /* (after their tea with all of them: 15 of a hundred faster, all Spring) */
+    int n = due[i] / 100;
+    due[i] %= 100;
     for (int k = 1; k < n; k++) {
         game_call(c, SPRITE_UPDATE, rec, 0);
         game_call(c, SPRITE_MOVE, rec, 0);
